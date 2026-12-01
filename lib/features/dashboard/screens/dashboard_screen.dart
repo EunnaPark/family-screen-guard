@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -46,6 +47,7 @@ class DashboardScreen extends ConsumerWidget {
                       child: _DeviceCardWithUsage(
                         device: device,
                         onTap: () => context.push('/device/${device.id}'),
+                        onShowCode: () => _showPairingCode(context, ref, device),
                       ),
                     ),
                   ),
@@ -68,13 +70,76 @@ class DashboardScreen extends ConsumerWidget {
       builder: (_) => _AddDeviceDialog(ref: ref),
     );
   }
+
+  void _showPairingCode(BuildContext context, WidgetRef ref, Device device) {
+    final uid = ref.read(authServiceProvider).currentUser?.uid ?? '';
+    final code = '$uid:${device.id}';
+
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('아이 기기 등록 코드'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '아이 기기에서 Family Screen Guard 앱을 열고\n아래 코드를 입력해주세요.',
+              style: const TextStyle(fontSize: 13),
+            ),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: SelectableText(
+                code,
+                style: const TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 13,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '기기: ${device.name}',
+              style: const TextStyle(fontSize: 12),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton.icon(
+            icon: const Icon(Icons.copy, size: 16),
+            label: const Text('복사'),
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: code));
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('클립보드에 복사됐어요')),
+              );
+              Navigator.pop(context);
+            },
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('닫기'),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _DeviceCardWithUsage extends ConsumerWidget {
-  const _DeviceCardWithUsage({required this.device, required this.onTap});
+  const _DeviceCardWithUsage({
+    required this.device,
+    required this.onTap,
+    required this.onShowCode,
+  });
 
-  final device;
+  final Device device;
   final VoidCallback onTap;
+  final VoidCallback onShowCode;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -87,6 +152,7 @@ class _DeviceCardWithUsage extends ConsumerWidget {
       device: device,
       usage: usageAsync.valueOrNull,
       onTap: onTap,
+      onShowCode: onShowCode,
     );
   }
 }

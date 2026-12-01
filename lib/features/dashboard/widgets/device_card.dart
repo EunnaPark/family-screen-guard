@@ -9,11 +9,13 @@ class DeviceCard extends StatelessWidget {
     required this.device,
     required this.usage,
     required this.onTap,
+    required this.onShowCode,
   });
 
   final Device device;
   final DailyUsage? usage;
   final VoidCallback onTap;
+  final VoidCallback onShowCode;
 
   @override
   Widget build(BuildContext context) {
@@ -76,6 +78,11 @@ class DeviceCard extends StatelessWidget {
               if (usage != null && usage!.apps.isNotEmpty)
                 _UsageBar(usage: usage!),
               const SizedBox(width: 8),
+              IconButton(
+                icon: Icon(Icons.qr_code_rounded, color: scheme.onSurfaceVariant),
+                tooltip: '등록 코드',
+                onPressed: onShowCode,
+              ),
               Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
             ],
           ),
