@@ -23,10 +23,9 @@ class DefaultFirebaseOptions {
     storageBucket: 'family-screen-guard-78551.firebasestorage.app',
   );
 
-  // iOS 값은 GoogleService-Info.plist 추가 후 채울 예정
   static const FirebaseOptions ios = FirebaseOptions(
-    apiKey: '',
-    appId: '',
+    apiKey: 'AIzaSyCOAq34FXXXwmLI_ovSGC9KNMWiUAj-n10',
+    appId: '1:328496570364:ios:b69549697e1e1a08b15c79',
     messagingSenderId: '328496570364',
     projectId: 'family-screen-guard-78551',
     storageBucket: 'family-screen-guard-78551.firebasestorage.app',
