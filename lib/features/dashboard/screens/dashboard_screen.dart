@@ -1,42 +1,224 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../core/models/device.dart';
 import '../../../core/services/auth_service.dart';
+import '../../../core/services/firestore_service.dart';
+import '../widgets/device_card.dart';
 
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final user = ref.watch(authStateProvider).valueOrNull;
+    final devicesAsync = ref.watch(devicesProvider);
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Family Screen Guard'),
         actions: [
           IconButton(
-            icon: const Icon(Icons.logout),
+            icon: const Icon(Icons.logout_rounded),
+            tooltip: '로그아웃',
             onPressed: () => ref.read(authServiceProvider).signOut(),
           ),
         ],
       ),
-      body: Center(
+      body: devicesAsync.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, _) => Center(child: Text('오류: $e')),
+        data: (devices) => devices.isEmpty
+            ? _EmptyState(onAdd: () => _showAddDeviceDialog(context, ref))
+            : ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  Text(
+                    '기기 목록',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
+                  ),
+                  const SizedBox(height: 12),
+                  ...devices.map(
+                    (device) => Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: _DeviceCardWithUsage(
+                        device: device,
+                        onTap: () => context.push('/device/${device.id}'),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+      ),
+      floatingActionButton: devicesAsync.valueOrNull?.isNotEmpty == true
+          ? FloatingActionButton.extended(
+              onPressed: () => _showAddDeviceDialog(context, ref),
+              icon: const Icon(Icons.add),
+              label: const Text('기기 추가'),
+            )
+          : null,
+    );
+  }
+
+  void _showAddDeviceDialog(BuildContext context, WidgetRef ref) {
+    showDialog(
+      context: context,
+      builder: (_) => _AddDeviceDialog(ref: ref),
+    );
+  }
+}
+
+class _DeviceCardWithUsage extends ConsumerWidget {
+  const _DeviceCardWithUsage({required this.device, required this.onTap});
+
+  final device;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final usageAsync = ref.watch(
+      StreamProvider((r) =>
+          r.watch(firestoreServiceProvider).todayUsageStream(device.id)),
+    );
+
+    return DeviceCard(
+      device: device,
+      usage: usageAsync.valueOrNull,
+      onTap: onTap,
+    );
+  }
+}
+
+class _EmptyState extends StatelessWidget {
+  const _EmptyState({required this.onAdd});
+  final VoidCallback onAdd;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
         child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.shield_rounded, size: 64),
+            Icon(Icons.devices_rounded, size: 72, color: scheme.outlineVariant),
             const SizedBox(height: 16),
-            Text('안녕하세요!', style: Theme.of(context).textTheme.headlineSmall),
+            const Text(
+              '등록된 기기가 없어요',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+            ),
             const SizedBox(height: 8),
             Text(
-              user?.email ?? '',
-              style: Theme.of(context).textTheme.bodyMedium,
+              '딸의 기기를 추가해서\n사용량을 관리해보세요',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: scheme.onSurfaceVariant),
             ),
             const SizedBox(height: 24),
-            const Text('대시보드 — 곧 완성됩니다'),
+            FilledButton.icon(
+              onPressed: onAdd,
+              icon: const Icon(Icons.add),
+              label: const Text('기기 추가'),
+            ),
           ],
         ),
       ),
+    );
+  }
+}
+
+class _AddDeviceDialog extends ConsumerStatefulWidget {
+  const _AddDeviceDialog({required this.ref});
+  final WidgetRef ref;
+
+  @override
+  ConsumerState<_AddDeviceDialog> createState() => _AddDeviceDialogState();
+}
+
+class _AddDeviceDialogState extends ConsumerState<_AddDeviceDialog> {
+  final _nameCtrl = TextEditingController();
+  String _platform = 'android';
+  bool _loading = false;
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _add() async {
+    if (_nameCtrl.text.trim().isEmpty) return;
+    setState(() => _loading = true);
+
+    try {
+      final service = ref.read(firestoreServiceProvider);
+      final id = DateTime.now().millisecondsSinceEpoch.toString();
+      await service.addDevice(
+        Device(
+          id: id,
+          name: _nameCtrl.text.trim(),
+          platform: _platform,
+          isActive: true,
+          linkedAt: DateTime.now(),
+        ),
+      );
+      if (mounted) Navigator.of(context).pop();
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('기기 추가'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _nameCtrl,
+            decoration: const InputDecoration(
+              labelText: '기기 이름',
+              hintText: '예) 딸 갤럭시, 딸 iPad',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 16),
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(
+                value: 'android',
+                icon: Icon(Icons.phone_android_rounded),
+                label: Text('Android'),
+              ),
+              ButtonSegment(
+                value: 'ios',
+                icon: Icon(Icons.tablet_mac_rounded),
+                label: Text('iPad'),
+              ),
+            ],
+            selected: {_platform},
+            onSelectionChanged: (s) => setState(() => _platform = s.first),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('취소'),
+        ),
+        FilledButton(
+          onPressed: _loading ? null : _add,
+          child: _loading
+              ? const SizedBox(
+                  width: 16, height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('추가'),
+        ),
+      ],
     );
   }
 }

@@ -1,0 +1,127 @@
+import 'package:flutter/material.dart';
+
+import '../../../core/models/device.dart';
+import '../../../core/models/usage_stat.dart';
+
+class DeviceCard extends StatelessWidget {
+  const DeviceCard({
+    super.key,
+    required this.device,
+    required this.usage,
+    required this.onTap,
+  });
+
+  final Device device;
+  final DailyUsage? usage;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final totalMin = usage?.totalMinutes ?? 0;
+    final hours = totalMin ~/ 60;
+    final mins = totalMin % 60;
+    final usageText = totalMin == 0
+        ? '오늘 사용 없음'
+        : hours > 0
+            ? '$hours시간 ${mins}분'
+            : '${mins}분';
+
+    return Card(
+      margin: EdgeInsets.zero,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: scheme.primaryContainer,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  device.platform == 'ios'
+                      ? Icons.tablet_mac_rounded
+                      : Icons.phone_android_rounded,
+                  color: scheme.onPrimaryContainer,
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      device.name,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 15,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '오늘 사용: $usageText',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (usage != null && usage!.apps.isNotEmpty)
+                _UsageBar(usage: usage!),
+              const SizedBox(width: 8),
+              Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _UsageBar extends StatelessWidget {
+  const _UsageBar({required this.usage});
+  final DailyUsage usage;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final top3 = usage.apps.take(3).toList();
+    final total = usage.totalMinutes;
+    if (total == 0) return const SizedBox.shrink();
+
+    return SizedBox(
+      width: 60,
+      height: 36,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: top3.asMap().entries.map((e) {
+          final ratio = e.value.minutes / total;
+          final colors = [
+            scheme.primary,
+            scheme.secondary,
+            scheme.tertiary,
+          ];
+          return Padding(
+            padding: const EdgeInsets.only(left: 3),
+            child: Container(
+              width: 12,
+              height: 36 * ratio.clamp(0.1, 1.0),
+              decoration: BoxDecoration(
+                color: colors[e.key % colors.length],
+                borderRadius: BorderRadius.circular(3),
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+}
