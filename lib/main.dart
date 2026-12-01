@@ -1,22 +1,36 @@
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/router/app_router.dart';
 import 'core/services/device_identity_service.dart';
+import 'core/services/notification_service.dart';
 import 'firebase_options.dart';
+
+/// FCM 백그라운드 메시지 핸들러 (최상위 함수 필수)
+@pragma('vm:entry-point')
+Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+}
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
 
+  FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
+
   final identity = DeviceIdentityService();
   await identity.init();
+
+  final notifService = NotificationService();
+  await notifService.init();
 
   runApp(
     ProviderScope(
       overrides: [
         deviceIdentityServiceProvider.overrideWithValue(identity),
+        notificationServiceProvider.overrideWithValue(notifService),
       ],
       child: const App(),
     ),

@@ -6,13 +6,40 @@ import 'package:go_router/go_router.dart';
 import '../../../core/models/device.dart';
 import '../../../core/services/auth_service.dart';
 import '../../../core/services/firestore_service.dart';
+import '../../../core/services/notification_service.dart';
 import '../widgets/device_card.dart';
 
-class DashboardScreen extends ConsumerWidget {
+class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends ConsumerState<DashboardScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final uid = ref.read(authServiceProvider).currentUser?.uid;
+      if (uid == null) return;
+      final notif = ref.read(notificationServiceProvider);
+      await notif.requestPermission();
+      notif.listenForExtensionRequests(
+        parentUid: uid,
+        notificationsEnabled: true,
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    ref.read(notificationServiceProvider).stopListening();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final devicesAsync = ref.watch(devicesProvider);
 
     return Scaffold(
@@ -30,7 +57,7 @@ class DashboardScreen extends ConsumerWidget {
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('오류: $e')),
         data: (devices) => devices.isEmpty
-            ? _EmptyState(onAdd: () => _showAddDeviceDialog(context, ref))
+            ? _EmptyState(onAdd: () => _showAddDeviceDialog(context))
             : ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
@@ -47,7 +74,7 @@ class DashboardScreen extends ConsumerWidget {
                       child: _DeviceCardWithUsage(
                         device: device,
                         onTap: () => context.push('/device/${device.id}'),
-                        onShowCode: () => _showPairingCode(context, ref, device),
+                        onShowCode: () => _showPairingCode(context, device),
                       ),
                     ),
                   ),
@@ -56,7 +83,7 @@ class DashboardScreen extends ConsumerWidget {
       ),
       floatingActionButton: devicesAsync.valueOrNull?.isNotEmpty == true
           ? FloatingActionButton.extended(
-              onPressed: () => _showAddDeviceDialog(context, ref),
+              onPressed: () => _showAddDeviceDialog(context),
               icon: const Icon(Icons.add),
               label: const Text('기기 추가'),
             )
@@ -64,14 +91,14 @@ class DashboardScreen extends ConsumerWidget {
     );
   }
 
-  void _showAddDeviceDialog(BuildContext context, WidgetRef ref) {
+  void _showAddDeviceDialog(BuildContext context) {
     showDialog(
       context: context,
       builder: (_) => _AddDeviceDialog(ref: ref),
     );
   }
 
-  void _showPairingCode(BuildContext context, WidgetRef ref, Device device) {
+  void _showPairingCode(BuildContext context, Device device) {
     final uid = ref.read(authServiceProvider).currentUser?.uid ?? '';
     final code = '$uid:${device.id}';
 

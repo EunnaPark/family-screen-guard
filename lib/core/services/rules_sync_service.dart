@@ -5,12 +5,15 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/device_rules.dart';
+import '../models/notification_settings.dart';
 import 'device_identity_service.dart';
+import 'notification_service.dart';
 import 'vpn_service.dart';
 
 final rulesSyncServiceProvider = Provider<RulesSyncService>((ref) {
   final sync = RulesSyncService(
     vpnService: ref.watch(vpnServiceProvider),
+    notificationService: ref.watch(notificationServiceProvider),
   );
   ref.onDispose(sync.stop);
   return sync;
@@ -18,14 +21,21 @@ final rulesSyncServiceProvider = Provider<RulesSyncService>((ref) {
 
 /// Firestore 규칙 변경을 감지해 VPN 차단 목록을 실시간으로 업데이트
 class RulesSyncService {
-  RulesSyncService({required this.vpnService});
+  RulesSyncService({
+    required this.vpnService,
+    required this.notificationService,
+  });
 
   final VpnService vpnService;
+  final NotificationService notificationService;
   StreamSubscription<DocumentSnapshot>? _rulesSub;
-  StreamSubscription<DocumentSnapshot>? _bedtimeSub;
+  StreamSubscription<DocumentSnapshot>? _notifSub;
 
   DeviceRules? _lastRules;
   DeviceRules? get currentRules => _lastRules;
+
+  NotificationSettings _notifSettings = NotificationSettings.defaults();
+  bool _wasBedtime = false;
 
   /// 아이 기기에서 호출 — 부모의 Firestore 규칙을 실시간으로 구독
   void start(DeviceIdentityService identity) {
@@ -33,21 +43,19 @@ class RulesSyncService {
     final parentUid = identity.parentUid;
     if (deviceId == null || parentUid == null) return;
 
-    final rulesDoc = FirebaseFirestore.instance
+    final base = FirebaseFirestore.instance
         .collection('users')
         .doc(parentUid)
         .collection('devices')
-        .doc(deviceId)
-        .collection('config')
-        .doc('rules');
+        .doc(deviceId);
 
+    // 규칙 구독
     _rulesSub?.cancel();
-    _rulesSub = rulesDoc.snapshots().listen(
+    _rulesSub = base.collection('config').doc('rules').snapshots().listen(
       (snap) async {
         final rules = snap.exists
             ? DeviceRules.fromFirestore(snap)
             : DeviceRules.empty();
-
         _lastRules = rules;
         debugPrint('[RulesSync] Rules updated — '
             '${rules.blockedDomains.length} domains blocked');
@@ -55,34 +63,72 @@ class RulesSyncService {
         final isRunning = await vpnService.isRunning();
         if (isRunning) {
           await vpnService.updateBlocklist(rules.blockedDomains);
-          debugPrint('[RulesSync] VPN blocklist updated');
         }
 
-        _checkBedtime(rules);
+        await _checkBedtime(rules);
       },
       onError: (e) => debugPrint('[RulesSync] Error: $e'),
     );
+
+    // 알림 설정 구독
+    _notifSub?.cancel();
+    _notifSub = base
+        .collection('config')
+        .doc('notificationSettings')
+        .snapshots()
+        .listen((snap) {
+      _notifSettings = snap.exists
+          ? NotificationSettings.fromFirestore(snap)
+          : NotificationSettings.defaults();
+
+      // 알림 설정 변경 시 Firestore 알림 큐 재구독
+      notificationService.listenForAlerts(
+        parentUid: parentUid,
+        deviceId: deviceId,
+        notificationsEnabled: _notifSettings.enabled,
+      );
+    });
   }
 
   void stop() {
     _rulesSub?.cancel();
-    _bedtimeSub?.cancel();
+    _notifSub?.cancel();
+    notificationService.stopListening();
     _rulesSub = null;
-    _bedtimeSub = null;
+    _notifSub = null;
   }
 
-  /// 취침 모드: 현재 시각이 차단 범위 안에 있으면 VPN 강제 시작
+  /// 취침 모드: 범위 진입 시 VPN 강제 시작 + 알림
   Future<void> _checkBedtime(DeviceRules rules) async {
-    if (!rules.bedtime.enabled) return;
+    if (!rules.bedtime.enabled) {
+      _wasBedtime = false;
+      return;
+    }
 
     final now = TimeOfDay.now();
-    if (_isInBedtime(now, rules.bedtime)) {
+    final inBedtime = _isInBedtime(now, rules.bedtime);
+
+    if (inBedtime) {
       final isRunning = await vpnService.isRunning();
       if (!isRunning) {
         debugPrint('[RulesSync] Bedtime active — starting VPN');
         await vpnService.startVpn(rules.blockedDomains);
       }
+
+      // 취침 시작 진입 시 1회만 알림
+      if (!_wasBedtime &&
+          _notifSettings.enabled &&
+          _notifSettings.bedtimeAlert) {
+        await notificationService.showNotification(
+          title: '취침 모드 시작',
+          body:
+              '${rules.bedtime.start} ~ ${rules.bedtime.end} 동안 인터넷이 제한됩니다.',
+          id: 1001,
+        );
+      }
     }
+
+    _wasBedtime = inBedtime;
   }
 
   bool _isInBedtime(TimeOfDay now, BedtimeSchedule bedtime) {
@@ -92,7 +138,6 @@ class RulesSyncService {
     final startMin = start.hour * 60 + start.minute;
     final endMin = end.hour * 60 + end.minute;
 
-    // 자정 넘기는 범위 처리 (e.g. 22:00 ~ 07:00)
     if (startMin > endMin) {
       return nowMin >= startMin || nowMin < endMin;
     }

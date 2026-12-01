@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models/device_rules.dart';
+import '../../core/models/notification_settings.dart';
 import '../../core/services/firestore_service.dart';
 import '../../core/services/vpn_service.dart';
 
@@ -21,7 +22,7 @@ class DeviceScreen extends ConsumerWidget {
     }
 
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: Scaffold(
         appBar: AppBar(
           title: Text(device.name),
@@ -29,12 +30,14 @@ class DeviceScreen extends ConsumerWidget {
             Tab(text: '차단'),
             Tab(text: '취침 모드'),
             Tab(text: '사용량'),
+            Tab(text: '알림'),
           ]),
         ),
         body: TabBarView(children: [
           _BlocklistTab(deviceId: deviceId),
           _BedtimeTab(deviceId: deviceId),
           _UsageTab(deviceId: deviceId),
+          _NotificationTab(deviceId: deviceId),
         ]),
       ),
     );
@@ -451,6 +454,169 @@ class _UsageTab extends ConsumerWidget {
                 );
               },
             ),
+    );
+  }
+}
+
+// ── 알림 설정 탭 ──────────────────────────────────────────────
+
+class _NotificationTab extends ConsumerWidget {
+  const _NotificationTab({required this.deviceId});
+  final String deviceId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settingsAsync = ref.watch(
+      StreamProvider((r) =>
+          r.watch(firestoreServiceProvider).notificationSettingsStream(deviceId)),
+    );
+
+    return settingsAsync.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (e, _) => Center(child: Text('$e')),
+      data: (settings) => ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          // 마스터 on/off
+          _NotifToggleCard(
+            icon: settings.enabled
+                ? Icons.notifications_active_rounded
+                : Icons.notifications_off_rounded,
+            title: '알림',
+            subtitle: settings.enabled ? '켜짐' : '꺼짐',
+            value: settings.enabled,
+            isMain: true,
+            onChanged: (v) => _update(ref, settings.copyWith(enabled: v)),
+          ),
+          const SizedBox(height: 8),
+
+          // 개별 알림 설정 (마스터 꺼짐이면 비활성)
+          Opacity(
+            opacity: settings.enabled ? 1.0 : 0.4,
+            child: Column(
+              children: [
+                _NotifToggleCard(
+                  icon: Icons.bedtime_rounded,
+                  title: '취침 모드 알림',
+                  subtitle: '취침 시간이 되면 아이 기기에 알림을 보냅니다',
+                  value: settings.bedtimeAlert,
+                  onChanged: settings.enabled
+                      ? (v) => _update(ref, settings.copyWith(bedtimeAlert: v))
+                      : null,
+                ),
+                const SizedBox(height: 8),
+                _NotifToggleCard(
+                  icon: Icons.timer_outlined,
+                  title: '시간 연장 요청',
+                  subtitle: '아이가 부모에게 시간 연장을 요청할 수 있습니다',
+                  value: settings.extensionRequest,
+                  onChanged: settings.enabled
+                      ? (v) =>
+                          _update(ref, settings.copyWith(extensionRequest: v))
+                      : null,
+                ),
+              ],
+            ),
+          ),
+
+          const Divider(height: 32),
+
+          // 즉시 알림 보내기
+          OutlinedButton.icon(
+            onPressed: settings.enabled
+                ? () => _showSendAlertDialog(context, ref)
+                : null,
+            icon: const Icon(Icons.send_rounded),
+            label: const Text('지금 알림 보내기'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _update(WidgetRef ref, NotificationSettings settings) {
+    ref
+        .read(firestoreServiceProvider)
+        .updateNotificationSettings(deviceId, settings);
+  }
+
+  void _showSendAlertDialog(BuildContext context, WidgetRef ref) {
+    final bodyCtrl = TextEditingController();
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('알림 보내기'),
+        content: TextField(
+          controller: bodyCtrl,
+          autofocus: true,
+          maxLines: 3,
+          decoration: const InputDecoration(
+            labelText: '메시지',
+            hintText: '예) 숙제 다 했니?',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('취소'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              final msg = bodyCtrl.text.trim();
+              if (msg.isEmpty) return;
+              await ref.read(firestoreServiceProvider).sendAlertToDevice(
+                    deviceId: deviceId,
+                    title: '부모로부터 메시지',
+                    body: msg,
+                  );
+              if (context.mounted) {
+                Navigator.pop(context);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('알림을 전송했어요')),
+                );
+              }
+            },
+            child: const Text('전송'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NotifToggleCard extends StatelessWidget {
+  const _NotifToggleCard({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.value,
+    required this.onChanged,
+    this.isMain = false,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+  final bool isMain;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      color: isMain && value ? scheme.primaryContainer.withAlpha(80) : null,
+      child: SwitchListTile(
+        secondary: Icon(icon,
+            color: value ? scheme.primary : scheme.onSurfaceVariant),
+        title: Text(title,
+            style: const TextStyle(fontWeight: FontWeight.w600)),
+        subtitle: Text(subtitle,
+            style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+        value: value,
+        onChanged: onChanged,
+      ),
     );
   }
 }

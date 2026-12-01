@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/device.dart';
 import '../models/device_rules.dart';
+import '../models/notification_settings.dart';
 import '../models/usage_stat.dart';
 import 'auth_service.dart';
 
@@ -61,6 +62,58 @@ class FirestoreService {
   Future<void> removeBlockedDomain(String deviceId, String domain) =>
       _devicesCol.doc(deviceId).collection('config').doc('rules').update({
         'blockedDomains': FieldValue.arrayRemove([domain]),
+      });
+
+  // ── Notification settings ─────────────────────────────────
+
+  Stream<NotificationSettings> notificationSettingsStream(String deviceId) =>
+      _devicesCol
+          .doc(deviceId)
+          .collection('config')
+          .doc('notificationSettings')
+          .snapshots()
+          .map((s) => s.exists
+              ? NotificationSettings.fromFirestore(s)
+              : NotificationSettings.defaults());
+
+  Future<void> updateNotificationSettings(
+    String deviceId,
+    NotificationSettings settings,
+  ) =>
+      _devicesCol
+          .doc(deviceId)
+          .collection('config')
+          .doc('notificationSettings')
+          .set(settings.toMap());
+
+  /// 부모가 아이 기기에 알림 전송 (Firestore 큐 방식)
+  Future<void> sendAlertToDevice({
+    required String deviceId,
+    required String title,
+    required String body,
+  }) =>
+      _devicesCol.doc(deviceId).collection('alerts').add({
+        'title': title,
+        'body': body,
+        'read': false,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+
+  /// 아이가 부모에게 연장 요청 전송
+  Future<void> sendExtensionRequest({
+    required String parentUid,
+    required String deviceId,
+    required String deviceName,
+  }) =>
+      FirebaseFirestore.instance
+          .collection('users')
+          .doc(parentUid)
+          .collection('extensionRequests')
+          .add({
+        'deviceId': deviceId,
+        'deviceName': deviceName,
+        'read': false,
+        'createdAt': FieldValue.serverTimestamp(),
       });
 
   // ── Usage stats ───────────────────────────────────────────

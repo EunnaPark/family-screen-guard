@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/services/device_identity_service.dart';
+import '../../core/services/firestore_service.dart';
+import '../../core/services/notification_service.dart';
 import '../../core/services/rules_sync_service.dart';
 import '../../core/services/vpn_service.dart';
 
@@ -13,13 +15,24 @@ class ChildHomeScreen extends ConsumerStatefulWidget {
 }
 
 class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen> {
+  bool _requestSent = false;
+
   @override
   void initState() {
     super.initState();
-    // 아이 기기: Firestore 규칙 실시간 구독 시작
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       final identity = ref.read(deviceIdentityServiceProvider);
+      // 규칙 실시간 구독 시작
       ref.read(rulesSyncServiceProvider).start(identity);
+      // FCM 권한 요청 + 토큰 저장
+      final notif = ref.read(notificationServiceProvider);
+      final granted = await notif.requestPermission();
+      if (granted && identity.deviceId != null && identity.parentUid != null) {
+        await notif.saveFcmToken(
+          parentUid: identity.parentUid!,
+          deviceId: identity.deviceId!,
+        );
+      }
     });
   }
 
@@ -30,6 +43,16 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen> {
     final syncService = ref.watch(rulesSyncServiceProvider);
     final rules = syncService.currentRules;
     final scheme = Theme.of(context).colorScheme;
+    final extensionAllowed = rules == null ||
+        ref
+                .watch(
+                  StreamProvider((r) => r
+                      .watch(firestoreServiceProvider)
+                      .notificationSettingsStream(identity.deviceId ?? '')),
+                )
+                .valueOrNull
+                ?.extensionRequest !=
+            false;
 
     return Scaffold(
       appBar: AppBar(
@@ -63,29 +86,31 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen> {
                         : scheme.onSurfaceVariant,
                   ),
                   const SizedBox(width: 16),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        vpnRunning ? 'DNS 필터 활성' : 'DNS 필터 꺼짐',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: vpnRunning
-                              ? scheme.onPrimaryContainer
-                              : scheme.onSurface,
-                        ),
-                      ),
-                      if (rules != null)
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                         Text(
-                          '${rules.blockedDomains.length}개 도메인 차단됨',
+                          vpnRunning ? 'DNS 필터 활성' : 'DNS 필터 꺼짐',
                           style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
                             color: vpnRunning
-                                ? scheme.onPrimaryContainer.withOpacity(0.8)
-                                : scheme.onSurfaceVariant,
+                                ? scheme.onPrimaryContainer
+                                : scheme.onSurface,
                           ),
                         ),
-                    ],
+                        if (rules != null)
+                          Text(
+                            '${rules.blockedDomains.length}개 도메인 차단됨',
+                            style: TextStyle(
+                              color: vpnRunning
+                                  ? scheme.onPrimaryContainer.withAlpha(200)
+                                  : scheme.onSurfaceVariant,
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -104,15 +129,54 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen> {
               ),
             ),
 
+          const SizedBox(height: 20),
+
+          // 시간 연장 요청 버튼
+          if (extensionAllowed)
+            _requestSent
+                ? Card(
+                    child: ListTile(
+                      leading:
+                          Icon(Icons.check_circle, color: scheme.primary),
+                      title: const Text('연장 요청을 보냈어요'),
+                      subtitle:
+                          const Text('부모가 확인하면 알려드릴게요'),
+                    ),
+                  )
+                : OutlinedButton.icon(
+                    onPressed: () => _sendExtensionRequest(identity),
+                    icon: const Icon(Icons.timer_outlined),
+                    label: const Text('시간 연장 요청하기'),
+                  ),
+
           const SizedBox(height: 16),
-          const Text(
+          Text(
             '이 기기는 부모의 설정에 따라 관리됩니다.',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12),
+            style: TextStyle(
+                fontSize: 12, color: scheme.onSurfaceVariant),
           ),
         ],
       ),
     );
+  }
+
+  Future<void> _sendExtensionRequest(DeviceIdentityService identity) async {
+    if (identity.parentUid == null || identity.deviceId == null) return;
+    try {
+      await ref.read(firestoreServiceProvider).sendExtensionRequest(
+            parentUid: identity.parentUid!,
+            deviceId: identity.deviceId!,
+            deviceName: '아이 기기',
+          );
+      if (mounted) setState(() => _requestSent = true);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('요청 실패: $e')),
+        );
+      }
+    }
   }
 
   void _showDeviceInfo(BuildContext context, DeviceIdentityService identity) {
