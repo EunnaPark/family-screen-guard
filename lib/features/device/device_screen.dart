@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/models/device_rules.dart';
 import '../../core/services/firestore_service.dart';
+import '../../core/services/vpn_service.dart';
 
 class DeviceScreen extends ConsumerWidget {
   const DeviceScreen({super.key, required this.deviceId});
@@ -10,49 +12,166 @@ class DeviceScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final devicesAsync = ref.watch(devicesProvider);
-
     final device = devicesAsync.valueOrNull
         ?.where((d) => d.id == deviceId)
         .firstOrNull;
 
     if (device == null) {
-      return Scaffold(
-        appBar: AppBar(),
-        body: const Center(child: CircularProgressIndicator()),
-      );
+      return Scaffold(appBar: AppBar(), body: const Center(child: CircularProgressIndicator()));
     }
 
-    return Scaffold(
-      appBar: AppBar(title: Text(device.name)),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
+    return DefaultTabController(
+      length: 3,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(device.name),
+          bottom: const TabBar(tabs: [
+            Tab(text: '차단'),
+            Tab(text: '취침 모드'),
+            Tab(text: '사용량'),
+          ]),
+        ),
+        body: TabBarView(children: [
+          _BlocklistTab(deviceId: deviceId),
+          _BedtimeTab(deviceId: deviceId),
+          _UsageTab(deviceId: deviceId),
+        ]),
+      ),
+    );
+  }
+}
+
+// ── 차단 목록 탭 ─────────────────────────────────────────────
+
+class _BlocklistTab extends ConsumerWidget {
+  const _BlocklistTab({required this.deviceId});
+  final String deviceId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final rulesAsync = ref.watch(
+      StreamProvider((r) => r.watch(firestoreServiceProvider).rulesStream(deviceId)),
+    );
+    final vpnRunning = ref.watch(vpnRunningProvider).valueOrNull ?? false;
+
+    return rulesAsync.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (e, _) => Center(child: Text('$e')),
+      data: (rules) => Column(
         children: [
-          _SectionTile(
-            icon: Icons.block_rounded,
-            title: '차단 목록',
-            subtitle: '사이트 및 앱 차단 관리',
-            onTap: () {},
+          _VpnToggle(deviceId: deviceId, rules: rules, vpnRunning: vpnRunning),
+          const Divider(height: 1),
+          Expanded(
+            child: rules.blockedDomains.isEmpty
+                ? _EmptyBlocklist(onAdd: () => _showAddDialog(context, ref))
+                : ListView.builder(
+                    itemCount: rules.blockedDomains.length + 1,
+                    itemBuilder: (ctx, i) {
+                      if (i == 0) {
+                        return Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text('차단 도메인 (${rules.blockedDomains.length})',
+                                  style: const TextStyle(fontWeight: FontWeight.bold)),
+                              TextButton.icon(
+                                onPressed: () => _showAddDialog(context, ref),
+                                icon: const Icon(Icons.add, size: 16),
+                                label: const Text('추가'),
+                              ),
+                            ],
+                          ),
+                        );
+                      }
+                      final domain = rules.blockedDomains[i - 1];
+                      return ListTile(
+                        leading: const Icon(Icons.block_rounded, color: Colors.red),
+                        title: Text(domain),
+                        trailing: IconButton(
+                          icon: const Icon(Icons.delete_outline),
+                          onPressed: () => ref
+                              .read(firestoreServiceProvider)
+                              .removeBlockedDomain(deviceId, domain),
+                        ),
+                      );
+                    },
+                  ),
           ),
-          const SizedBox(height: 10),
-          _SectionTile(
-            icon: Icons.timer_rounded,
-            title: '사용 시간 제한',
-            subtitle: '앱별 하루 최대 시간 설정',
-            onTap: () {},
+        ],
+      ),
+    );
+  }
+
+  void _showAddDialog(BuildContext context, WidgetRef ref) {
+    showDialog(
+      context: context,
+      builder: (_) => _AddDomainDialog(
+        onAdd: (domain) => ref
+            .read(firestoreServiceProvider)
+            .addBlockedDomain(deviceId, domain),
+      ),
+    );
+  }
+}
+
+class _VpnToggle extends ConsumerWidget {
+  const _VpnToggle({
+    required this.deviceId,
+    required this.rules,
+    required this.vpnRunning,
+  });
+
+  final String deviceId;
+  final DeviceRules rules;
+  final bool vpnRunning;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
+
+    return Container(
+      color: vpnRunning
+          ? scheme.primaryContainer.withOpacity(0.4)
+          : scheme.surfaceContainerHighest.withOpacity(0.3),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Row(
+        children: [
+          Icon(
+            vpnRunning ? Icons.shield_rounded : Icons.shield_outlined,
+            color: vpnRunning ? scheme.primary : scheme.onSurfaceVariant,
           ),
-          const SizedBox(height: 10),
-          _SectionTile(
-            icon: Icons.bedtime_rounded,
-            title: '취침 모드',
-            subtitle: '지정 시간대 전체 차단',
-            onTap: () {},
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  vpnRunning ? 'DNS 필터 활성화됨' : 'DNS 필터 꺼짐',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: vpnRunning ? scheme.primary : scheme.onSurface,
+                  ),
+                ),
+                Text(
+                  vpnRunning
+                      ? '${rules.blockedDomains.length}개 도메인 차단 중'
+                      : '차단이 적용되지 않습니다',
+                  style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 10),
-          _SectionTile(
-            icon: Icons.bar_chart_rounded,
-            title: '사용 기록',
-            subtitle: '오늘 앱별 사용 시간',
-            onTap: () {},
+          Switch(
+            value: vpnRunning,
+            onChanged: (on) async {
+              final vpn = ref.read(vpnServiceProvider);
+              if (on) {
+                await vpn.startVpn(rules.blockedDomains);
+              } else {
+                await vpn.stopVpn();
+              }
+            },
           ),
         ],
       ),
@@ -60,39 +179,278 @@ class DeviceScreen extends ConsumerWidget {
   }
 }
 
-class _SectionTile extends StatelessWidget {
-  const _SectionTile({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
+class _EmptyBlocklist extends StatelessWidget {
+  const _EmptyBlocklist({required this.onAdd});
+  final VoidCallback onAdd;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Card(
-      margin: EdgeInsets.zero,
-      child: ListTile(
-        leading: Container(
-          width: 40,
-          height: 40,
-          decoration: BoxDecoration(
-            color: scheme.primaryContainer,
-            borderRadius: BorderRadius.circular(10),
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.block_rounded, size: 56,
+              color: Theme.of(context).colorScheme.outlineVariant),
+          const SizedBox(height: 12),
+          const Text('차단 목록이 비어있어요',
+              style: TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 4),
+          Text('차단할 도메인을 추가해보세요',
+              style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          const SizedBox(height: 20),
+          FilledButton.icon(
+            onPressed: onAdd,
+            icon: const Icon(Icons.add),
+            label: const Text('도메인 추가'),
           ),
-          child: Icon(icon, color: scheme.onPrimaryContainer, size: 20),
-        ),
-        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-        subtitle: Text(subtitle),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: onTap,
+        ],
       ),
+    );
+  }
+}
+
+class _AddDomainDialog extends StatefulWidget {
+  const _AddDomainDialog({required this.onAdd});
+  final Future<void> Function(String) onAdd;
+
+  @override
+  State<_AddDomainDialog> createState() => _AddDomainDialogState();
+}
+
+class _AddDomainDialogState extends State<_AddDomainDialog> {
+  final _ctrl = TextEditingController();
+  bool _loading = false;
+
+  static const _presets = [
+    'tiktok.com', 'instagram.com', 'youtube.com',
+    'twitter.com', 'facebook.com', 'snapchat.com',
+  ];
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _add(String domain) async {
+    final d = domain.trim().toLowerCase().replaceAll('www.', '');
+    if (d.isEmpty) return;
+    setState(() => _loading = true);
+    await widget.onAdd(d);
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('도메인 차단 추가'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: _ctrl,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: '도메인',
+              hintText: 'tiktok.com',
+              border: OutlineInputBorder(),
+            ),
+            onSubmitted: _add,
+          ),
+          const SizedBox(height: 12),
+          const Text('빠른 추가:', style: TextStyle(fontSize: 12)),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: _presets.map((p) => ActionChip(
+              label: Text(p, style: const TextStyle(fontSize: 12)),
+              onPressed: () => _add(p),
+            )).toList(),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('취소'),
+        ),
+        FilledButton(
+          onPressed: _loading ? null : () => _add(_ctrl.text),
+          child: const Text('추가'),
+        ),
+      ],
+    );
+  }
+}
+
+// ── 취침 모드 탭 ─────────────────────────────────────────────
+
+class _BedtimeTab extends ConsumerWidget {
+  const _BedtimeTab({required this.deviceId});
+  final String deviceId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final rulesAsync = ref.watch(
+      StreamProvider((r) => r.watch(firestoreServiceProvider).rulesStream(deviceId)),
+    );
+
+    return rulesAsync.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (e, _) => Center(child: Text('$e')),
+      data: (rules) => ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          SwitchListTile(
+            title: const Text('취침 모드',
+                style: TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: Text(
+              rules.bedtime.enabled
+                  ? '${rules.bedtime.start} ~ ${rules.bedtime.end} 차단'
+                  : '비활성화됨',
+            ),
+            value: rules.bedtime.enabled,
+            onChanged: (v) {
+              final updated = rules.toMap();
+              updated['bedtime'] = rules.bedtime.copyWith(enabled: v).toMap();
+              ref.read(firestoreServiceProvider).updateRules(
+                    deviceId,
+                    DeviceRules.fromMap(updated),
+                  );
+            },
+          ),
+          const Divider(),
+          _TimeTile(
+            label: '시작 시간',
+            time: rules.bedtime.start,
+            onChanged: (t) {
+              final updated = rules.toMap();
+              updated['bedtime'] = rules.bedtime.copyWith(start: t).toMap();
+              ref.read(firestoreServiceProvider).updateRules(
+                    deviceId,
+                    DeviceRules.fromMap(updated),
+                  );
+            },
+          ),
+          _TimeTile(
+            label: '종료 시간',
+            time: rules.bedtime.end,
+            onChanged: (t) {
+              final updated = rules.toMap();
+              updated['bedtime'] = rules.bedtime.copyWith(end: t).toMap();
+              ref.read(firestoreServiceProvider).updateRules(
+                    deviceId,
+                    DeviceRules.fromMap(updated),
+                  );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TimeTile extends StatelessWidget {
+  const _TimeTile({required this.label, required this.time, required this.onChanged});
+  final String label;
+  final String time;
+  final void Function(String) onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final parts = time.split(':');
+    final tod = TimeOfDay(
+      hour: int.tryParse(parts[0]) ?? 0,
+      minute: int.tryParse(parts.elementAtOrNull(1) ?? '0') ?? 0,
+    );
+
+    return ListTile(
+      title: Text(label),
+      trailing: Text(time,
+          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+      onTap: () async {
+        final picked = await showTimePicker(context: context, initialTime: tod);
+        if (picked != null) {
+          onChanged(
+            '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}',
+          );
+        }
+      },
+    );
+  }
+}
+
+// ── 사용량 탭 ─────────────────────────────────────────────────
+
+class _UsageTab extends ConsumerWidget {
+  const _UsageTab({required this.deviceId});
+  final String deviceId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final usageAsync = ref.watch(
+      StreamProvider((r) =>
+          r.watch(firestoreServiceProvider).todayUsageStream(deviceId)),
+    );
+
+    return usageAsync.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (e, _) => Center(child: Text('$e')),
+      data: (usage) => usage == null || usage.apps.isEmpty
+          ? const Center(child: Text('오늘 사용 기록이 없어요'))
+          : ListView.builder(
+              padding: const EdgeInsets.all(16),
+              itemCount: usage.apps.length + 1,
+              itemBuilder: (ctx, i) {
+                if (i == 0) {
+                  final h = usage.totalMinutes ~/ 60;
+                  final m = usage.totalMinutes % 60;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('오늘 총 사용 시간',
+                            style: TextStyle(fontWeight: FontWeight.bold)),
+                        Text(
+                          h > 0 ? '$h시간 ${m}분' : '${m}분',
+                          style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+                final app = usage.apps[i - 1];
+                final ratio = usage.totalMinutes > 0
+                    ? app.minutes / usage.totalMinutes
+                    : 0.0;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(app.appName,
+                              style: const TextStyle(fontWeight: FontWeight.w500)),
+                          Text('${app.minutes}분',
+                              style: const TextStyle(fontWeight: FontWeight.w600)),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      LinearProgressIndicator(
+                        value: ratio,
+                        borderRadius: BorderRadius.circular(4),
+                        minHeight: 6,
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
     );
   }
 }

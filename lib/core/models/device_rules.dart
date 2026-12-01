@@ -47,15 +47,17 @@ class DeviceRules {
         bedtime: const BedtimeSchedule(start: '22:00', end: '07:00', enabled: false),
       );
 
+  factory DeviceRules.fromMap(Map<String, dynamic> d) => DeviceRules(
+        blockedDomains: List<String>.from(d['blockedDomains'] ?? []),
+        blockedApps: List<String>.from(d['blockedApps'] ?? []),
+        dailyLimits: Map<String, int>.from(d['dailyLimits'] ?? {}),
+        bedtime: BedtimeSchedule.fromMap(
+            Map<String, dynamic>.from(d['bedtime'] ?? {})),
+      );
+
   factory DeviceRules.fromFirestore(DocumentSnapshot doc) {
     final d = doc.data() as Map<String, dynamic>? ?? {};
-    return DeviceRules(
-      blockedDomains: List<String>.from(d['blockedDomains'] ?? []),
-      blockedApps: List<String>.from(d['blockedApps'] ?? []),
-      dailyLimits: Map<String, int>.from(d['dailyLimits'] ?? {}),
-      bedtime: BedtimeSchedule.fromMap(
-          Map<String, dynamic>.from(d['bedtime'] ?? {})),
-    );
+    return DeviceRules.fromMap(d);
   }
 
   Map<String, dynamic> toMap() => {
