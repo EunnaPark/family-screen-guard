@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "328496570364",
+    "project_id": "family-screen-guard-78551",
+    "storage_bucket": "family-screen-guard-78551.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:328496570364:android:2f70bf40645f3f5eb15c79",
+        "android_client_info": {
+          "package_name": "com.guardapp.family_screen_guard"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDHomKrjUmtJH7bc2aRWH8vL8ff0Sz4AHc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
