@@ -26,6 +26,33 @@ class DeviceScreen extends ConsumerWidget {
       child: Scaffold(
         appBar: AppBar(
           title: Text(device.name),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.delete_outline_rounded),
+              tooltip: 'Delete Device',
+              onPressed: () async {
+                final confirmed = await showDialog<bool>(
+                  context: context,
+                  builder: (_) => AlertDialog(
+                    title: const Text('Delete Device?'),
+                    content: Text('Remove "${device.name}" from your account?'),
+                    actions: [
+                      TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+                      FilledButton(
+                        style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
+                        onPressed: () => Navigator.pop(context, true),
+                        child: const Text('Delete'),
+                      ),
+                    ],
+                  ),
+                );
+                if (confirmed == true) {
+                  await ref.read(firestoreServiceProvider).deleteDevice(deviceId);
+                  if (context.mounted) Navigator.of(context).pop();
+                }
+              },
+            ),
+          ],
           bottom: const TabBar(tabs: [
             Tab(text: 'Block'),
             Tab(text: 'Bedtime'),

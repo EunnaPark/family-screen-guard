@@ -62,6 +62,11 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen> {
             icon: const Icon(Icons.info_outline),
             onPressed: () => _showDeviceInfo(context, identity),
           ),
+          IconButton(
+            icon: const Icon(Icons.logout_rounded),
+            tooltip: 'Unregister Device',
+            onPressed: () => _confirmUnregister(context, identity),
+          ),
         ],
       ),
       body: ListView(
@@ -176,6 +181,23 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen> {
           SnackBar(content: Text('Request failed: $e')),
         );
       }
+    }
+  }
+
+  Future<void> _confirmUnregister(BuildContext context, DeviceIdentityService identity) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Unregister Device?'),
+        content: const Text('This device will no longer be managed. You can re-register anytime.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Unregister')),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await identity.clearChildDevice();
     }
   }
 
