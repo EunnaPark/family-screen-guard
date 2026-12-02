@@ -80,7 +80,7 @@ class _BlocklistTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final rulesAsync = ref.watch(
-      StreamProvider((r) => r.watch(firestoreServiceProvider).rulesStream(deviceId)),
+      rulesProvider(deviceId),
     );
     final vpnRunning = ref.watch(vpnRunningProvider).valueOrNull ?? false;
 
@@ -324,7 +324,7 @@ class _BedtimeTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final rulesAsync = ref.watch(
-      StreamProvider((r) => r.watch(firestoreServiceProvider).rulesStream(deviceId)),
+      rulesProvider(deviceId),
     );
 
     return rulesAsync.when(
@@ -420,10 +420,7 @@ class _UsageTab extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final usageAsync = ref.watch(
-      StreamProvider((r) =>
-          r.watch(firestoreServiceProvider).todayUsageStream(deviceId)),
-    );
+    final usageAsync = ref.watch(todayUsageProvider(deviceId));
 
     return usageAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
@@ -493,10 +490,7 @@ class _NotificationTab extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settingsAsync = ref.watch(
-      StreamProvider((r) =>
-          r.watch(firestoreServiceProvider).notificationSettingsStream(deviceId)),
-    );
+    final settingsAsync = ref.watch(notificationSettingsProvider(deviceId));
 
     return settingsAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),

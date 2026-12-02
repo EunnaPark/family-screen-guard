@@ -7,13 +7,31 @@ import '../models/notification_settings.dart';
 import '../models/usage_stat.dart';
 import 'auth_service.dart';
 
-final firestoreServiceProvider = Provider<FirestoreService>(
-  (ref) => FirestoreService(ref.watch(authServiceProvider)),
-);
+final firestoreServiceProvider = Provider<FirestoreService>((ref) {
+  // Rebuild on sign-in/out so streams re-subscribe with the current user.
+  ref.watch(authStateProvider);
+  return FirestoreService(ref.watch(authServiceProvider));
+});
 
 final devicesProvider = StreamProvider<List<Device>>((ref) {
+  final user = ref.watch(authStateProvider).valueOrNull;
+  if (user == null) return Stream.value(const []);
   return ref.watch(firestoreServiceProvider).devicesStream();
 });
+
+final rulesProvider = StreamProvider.autoDispose.family<DeviceRules, String>(
+  (ref, deviceId) => ref.watch(firestoreServiceProvider).rulesStream(deviceId),
+);
+
+final todayUsageProvider = StreamProvider.autoDispose.family<DailyUsage?, String>(
+  (ref, deviceId) => ref.watch(firestoreServiceProvider).todayUsageStream(deviceId),
+);
+
+final notificationSettingsProvider =
+    StreamProvider.autoDispose.family<NotificationSettings, String>(
+  (ref, deviceId) =>
+      ref.watch(firestoreServiceProvider).notificationSettingsStream(deviceId),
+);
 
 class FirestoreService {
   FirestoreService(this._auth);
@@ -31,13 +49,7 @@ class FirestoreService {
   Stream<List<Device>> devicesStream() => _devicesCol
       .orderBy('linkedAt', descending: true)
       .snapshots()
-      .map((s) => s.docs.map(Device.fromFirestore).toList())
-      .timeout(
-        const Duration(seconds: 10),
-        onTimeout: (sink) => sink.addError(
-          'Connection timeout — Firestore rules may not be applied yet. Try refreshing.',
-        ),
-      );
+      .map((s) => s.docs.map(Device.fromFirestore).toList());
 
   Future<void> addDevice(Device device) =>
       _devicesCol.doc(device.id).set(device.toMap());
@@ -52,11 +64,7 @@ class FirestoreService {
       .collection('config')
       .doc('rules')
       .snapshots()
-      .map(DeviceRules.fromFirestore)
-      .timeout(
-        const Duration(seconds: 10),
-        onTimeout: (sink) => sink.addError('Connection timeout — check Firestore rules'),
-      );
+      .map(DeviceRules.fromFirestore);
 
   Future<void> updateRules(String deviceId, DeviceRules rules) => _devicesCol
       .doc(deviceId)

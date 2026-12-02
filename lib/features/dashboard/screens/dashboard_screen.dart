@@ -170,10 +170,7 @@ class _DeviceCardWithUsage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final usageAsync = ref.watch(
-      StreamProvider((r) =>
-          r.watch(firestoreServiceProvider).todayUsageStream(device.id)),
-    );
+    final usageAsync = ref.watch(todayUsageProvider(device.id));
 
     return DeviceCard(
       device: device,

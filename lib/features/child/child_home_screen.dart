@@ -45,11 +45,7 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen> {
     final scheme = Theme.of(context).colorScheme;
     final extensionAllowed = rules == null ||
         ref
-                .watch(
-                  StreamProvider((r) => r
-                      .watch(firestoreServiceProvider)
-                      .notificationSettingsStream(identity.deviceId ?? '')),
-                )
+                .watch(notificationSettingsProvider(identity.deviceId ?? ''))
                 .valueOrNull
                 ?.extensionRequest !=
             false;
