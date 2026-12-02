@@ -93,18 +93,22 @@ class RulesSyncService {
   }
 
   Future<void> _apply(DeviceRules rules) async {
-    final inBedtime = rules.bedtime.enabled &&
-        _isInBedtime(TimeOfDay.now(), rules.bedtime);
-    final shouldRun = rules.filterEnabled || inBedtime;
-    // During bedtime every lookup is blocked, cutting off the internet.
-    final blocklist = inBedtime ? const ['*'] : rules.blockedDomains;
+    // The filter enforces the bedtime window itself (blocking every lookup inside it),
+    // so it keeps running whenever bedtime is configured.
+    final bedStart = rules.bedtime.enabled ? _toMinutes(rules.bedtime.start) : -1;
+    final bedEnd = rules.bedtime.enabled ? _toMinutes(rules.bedtime.end) : -1;
+    final shouldRun = rules.filterEnabled || rules.bedtime.enabled;
+    final blocklist =
+        rules.filterEnabled ? rules.blockedDomains : const <String>[];
 
     try {
       final isRunning = await vpnService.isRunning();
       if (shouldRun && !isRunning) {
-        await vpnService.startVpn(blocklist);
+        await vpnService.startVpn(blocklist,
+            bedtimeStart: bedStart, bedtimeEnd: bedEnd);
       } else if (shouldRun && isRunning) {
-        await vpnService.updateBlocklist(blocklist);
+        await vpnService.updateBlocklist(blocklist,
+            bedtimeStart: bedStart, bedtimeEnd: bedEnd);
       } else if (!shouldRun && isRunning) {
         await vpnService.stopVpn();
       }
@@ -161,6 +165,11 @@ class RulesSyncService {
       return nowMin >= startMin || nowMin < endMin;
     }
     return nowMin >= startMin && nowMin < endMin;
+  }
+
+  int _toMinutes(String t) {
+    final time = _parseTime(t);
+    return time.hour * 60 + time.minute;
   }
 
   TimeOfDay _parseTime(String t) {

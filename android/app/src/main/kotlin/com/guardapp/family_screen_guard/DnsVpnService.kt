@@ -31,6 +31,19 @@ class DnsVpnService : VpnService() {
 
         @Volatile var isRunning = false
         @Volatile var blocklist: Set<String> = emptySet()
+        // Minutes since midnight; -1 = bedtime off. Checked per lookup so bedtime
+        // starts and ends on time even if the Flutter app is killed.
+        @Volatile var bedtimeStartMin = -1
+        @Volatile var bedtimeEndMin = -1
+
+        fun inBedtime(): Boolean {
+            val start = bedtimeStartMin
+            val end = bedtimeEndMin
+            if (start < 0 || end < 0 || start == end) return false
+            val c = java.util.Calendar.getInstance()
+            val now = c.get(java.util.Calendar.HOUR_OF_DAY) * 60 + c.get(java.util.Calendar.MINUTE)
+            return if (start > end) now >= start || now < end else now in start until end
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -156,7 +169,7 @@ class DnsVpnService : VpnService() {
 
     private fun isBlocked(domain: String): Boolean {
         val lower = domain.lowercase().trimEnd('.')
-        if ("*" in blocklist) return true // bedtime: block everything
+        if (inBedtime()) return true
         return blocklist.any { blocked ->
             lower == blocked || lower.endsWith(".$blocked")
         }

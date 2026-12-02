@@ -16,12 +16,21 @@ class VpnService {
   final _runningController = _BoolStream();
   Stream<bool> get runningStream => _runningController.stream;
 
-  Future<bool> startVpn(List<String> blocklist) async {
+  /// [bedtimeStart]/[bedtimeEnd] are minutes since midnight, -1 when off.
+  Future<bool> startVpn(
+    List<String> blocklist, {
+    int bedtimeStart = -1,
+    int bedtimeEnd = -1,
+  }) async {
     if (kIsWeb) return false;
     try {
       final result = await _channel.invokeMethod<bool>(
         'startVpn',
-        {'blocklist': blocklist},
+        {
+          'blocklist': blocklist,
+          'bedtimeStart': bedtimeStart,
+          'bedtimeEnd': bedtimeEnd,
+        },
       );
       _runningController.add(true);
       return result ?? false;
@@ -37,9 +46,17 @@ class VpnService {
     _runningController.add(false);
   }
 
-  Future<void> updateBlocklist(List<String> blocklist) async {
+  Future<void> updateBlocklist(
+    List<String> blocklist, {
+    int bedtimeStart = -1,
+    int bedtimeEnd = -1,
+  }) async {
     if (kIsWeb) return;
-    await _channel.invokeMethod('updateBlocklist', {'blocklist': blocklist});
+    await _channel.invokeMethod('updateBlocklist', {
+      'blocklist': blocklist,
+      'bedtimeStart': bedtimeStart,
+      'bedtimeEnd': bedtimeEnd,
+    });
   }
 
   Future<bool> isRunning() async {

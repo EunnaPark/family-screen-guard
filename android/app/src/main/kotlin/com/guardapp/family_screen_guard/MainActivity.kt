@@ -26,6 +26,7 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "startVpn" -> {
                         val bl = call.argument<List<String>>("blocklist") ?: emptyList()
+                        applyBedtime(call)
                         pendingBlocklist = bl
                         pendingResult = result
                         requestVpnPermission()
@@ -39,6 +40,7 @@ class MainActivity : FlutterActivity() {
                     "updateBlocklist" -> {
                         val bl = call.argument<List<String>>("blocklist") ?: emptyList()
                         DnsVpnService.blocklist = bl.toSet()
+                        applyBedtime(call)
                         result.success(true)
                     }
                     "isRunning" -> result.success(DnsVpnService.isRunning)
@@ -64,6 +66,11 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun applyBedtime(call: io.flutter.plugin.common.MethodCall) {
+        DnsVpnService.bedtimeStartMin = call.argument<Int>("bedtimeStart") ?: -1
+        DnsVpnService.bedtimeEndMin = call.argument<Int>("bedtimeEnd") ?: -1
     }
 
     private fun requestVpnPermission() {
