@@ -30,6 +30,7 @@ class RulesSyncService {
   final NotificationService notificationService;
   StreamSubscription<DocumentSnapshot>? _rulesSub;
   StreamSubscription<DocumentSnapshot>? _notifSub;
+  Timer? _clock;
 
   DeviceRules? _lastRules;
   DeviceRules? get currentRules => _lastRules;
@@ -59,28 +60,17 @@ class RulesSyncService {
         _lastRules = rules;
         debugPrint('[RulesSync] Rules updated — '
             '${rules.blockedDomains.length} domains blocked');
-
-        final inBedtime = rules.bedtime.enabled &&
-            _isInBedtime(TimeOfDay.now(), rules.bedtime);
-        final shouldRun = rules.filterEnabled || inBedtime;
-
-        try {
-          final isRunning = await vpnService.isRunning();
-          if (shouldRun && !isRunning) {
-            await vpnService.startVpn(rules.blockedDomains);
-          } else if (shouldRun && isRunning) {
-            await vpnService.updateBlocklist(rules.blockedDomains);
-          } else if (!shouldRun && isRunning) {
-            await vpnService.stopVpn();
-          }
-        } catch (e) {
-          debugPrint('[RulesSync] VPN error: $e');
-        }
-
-        await _checkBedtime(rules);
+        await _apply(rules);
       },
       onError: (e) => debugPrint('[RulesSync] Error: $e'),
     );
+
+    // Bedtime starts/ends by the clock, not by a rules change.
+    _clock?.cancel();
+    _clock = Timer.periodic(const Duration(minutes: 1), (_) {
+      final rules = _lastRules;
+      if (rules != null) _apply(rules);
+    });
 
     // 알림 설정 구독
     _notifSub?.cancel();
@@ -102,7 +92,32 @@ class RulesSyncService {
     });
   }
 
+  Future<void> _apply(DeviceRules rules) async {
+    final inBedtime = rules.bedtime.enabled &&
+        _isInBedtime(TimeOfDay.now(), rules.bedtime);
+    final shouldRun = rules.filterEnabled || inBedtime;
+    // During bedtime every lookup is blocked, cutting off the internet.
+    final blocklist = inBedtime ? const ['*'] : rules.blockedDomains;
+
+    try {
+      final isRunning = await vpnService.isRunning();
+      if (shouldRun && !isRunning) {
+        await vpnService.startVpn(blocklist);
+      } else if (shouldRun && isRunning) {
+        await vpnService.updateBlocklist(blocklist);
+      } else if (!shouldRun && isRunning) {
+        await vpnService.stopVpn();
+      }
+    } catch (e) {
+      debugPrint('[RulesSync] VPN error: $e');
+    }
+
+    await _checkBedtime(rules);
+  }
+
   void stop() {
+    _clock?.cancel();
+    _clock = null;
     _rulesSub?.cancel();
     _notifSub?.cancel();
     notificationService.stopListening();
@@ -120,24 +135,16 @@ class RulesSyncService {
     final now = TimeOfDay.now();
     final inBedtime = _isInBedtime(now, rules.bedtime);
 
-    if (inBedtime) {
-      final isRunning = await vpnService.isRunning();
-      if (!isRunning) {
-        debugPrint('[RulesSync] Bedtime active — starting VPN');
-        await vpnService.startVpn(rules.blockedDomains);
-      }
-
-      // 취침 시작 진입 시 1회만 알림
-      if (!_wasBedtime &&
-          _notifSettings.enabled &&
-          _notifSettings.bedtimeAlert) {
-        await notificationService.showNotification(
-          title: '취침 모드 시작',
-          body:
-              '${rules.bedtime.start} ~ ${rules.bedtime.end} 동안 인터넷이 제한됩니다.',
-          id: 1001,
-        );
-      }
+    if (inBedtime &&
+        !_wasBedtime &&
+        _notifSettings.enabled &&
+        _notifSettings.bedtimeAlert) {
+      await notificationService.showNotification(
+        title: 'Bedtime started',
+        body:
+            'Internet is off from ${rules.bedtime.start} to ${rules.bedtime.end}.',
+        id: 1001,
+      );
     }
 
     _wasBedtime = inBedtime;

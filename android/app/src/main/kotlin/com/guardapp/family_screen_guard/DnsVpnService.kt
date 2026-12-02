@@ -53,6 +53,12 @@ class DnsVpnService : VpnService() {
             .addRoute(FAKE_DNS_IP, 32)
             .setMtu(1500)
             .setBlocking(false)
+        // Keep this app off the VPN so the parent can always reach it to turn the filter off.
+        try {
+            builder.addDisallowedApplication(packageName)
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not exclude own app: ${e.message}")
+        }
 
         vpnInterface = builder.establish() ?: run {
             Log.e(TAG, "Failed to establish VPN interface")
@@ -80,17 +86,26 @@ class DnsVpnService : VpnService() {
                 if (running) Log.e(TAG, "Read error: ${e.message}")
                 break
             }
-            if (length <= 0) continue
+            if (length <= 0) {
+                // Non-blocking fd: avoid a busy loop when idle.
+                try { Thread.sleep(10) } catch (e: InterruptedException) { break }
+                continue
+            }
 
             val packet = buffer.copyOf(length)
-            val response = handlePacket(packet) ?: continue
-            try {
-                output.write(response)
-            } catch (e: Exception) {
-                Log.e(TAG, "Write error: ${e.message}")
+            // Forward lookups in parallel so one slow query doesn't stall the rest.
+            executor.execute {
+                val response = handlePacket(packet) ?: return@execute
+                try {
+                    synchronized(output) { output.write(response) }
+                } catch (e: Exception) {
+                    Log.e(TAG, "Write error: ${e.message}")
+                }
             }
         }
     }
+
+    private val executor = java.util.concurrent.Executors.newFixedThreadPool(4)
 
     private fun handlePacket(packet: ByteArray): ByteArray? {
         if (packet.size < 20) return null
@@ -141,6 +156,7 @@ class DnsVpnService : VpnService() {
 
     private fun isBlocked(domain: String): Boolean {
         val lower = domain.lowercase().trimEnd('.')
+        if ("*" in blocklist) return true // bedtime: block everything
         return blocklist.any { blocked ->
             lower == blocked || lower.endsWith(".$blocked")
         }
@@ -163,7 +179,7 @@ class DnsVpnService : VpnService() {
             )
             socket.send(sendPacket)
 
-            val respBuffer = ByteArray(512)
+            val respBuffer = ByteArray(4096)
             val recvPacket = DatagramPacket(respBuffer, respBuffer.size)
             socket.receive(recvPacket)
             socket.close()
@@ -200,7 +216,10 @@ class DnsVpnService : VpnService() {
         resp[3] = (totalLen and 0xFF).toByte()
         originalPacket.copyInto(resp, 12, 16, 20) // dst IP → src
         originalPacket.copyInto(resp, 16, 12, 16) // src IP → dst
-        resp[10] = 0; resp[11] = 0 // clear checksum
+        resp[10] = 0; resp[11] = 0
+        val checksum = ipChecksum(resp, ipHeaderLen)
+        resp[10] = (checksum shr 8).toByte()
+        resp[11] = (checksum and 0xFF).toByte()
 
         // UDP header
         resp[ipHeaderLen] = (53 shr 8).toByte()
@@ -214,6 +233,17 @@ class DnsVpnService : VpnService() {
 
         dns.copyInto(resp, ipHeaderLen + 8)
         return resp
+    }
+
+    private fun ipChecksum(buf: ByteArray, len: Int): Int {
+        var sum = 0L
+        var i = 0
+        while (i + 1 < len) {
+            sum += (((buf[i].toInt() and 0xFF) shl 8) or (buf[i + 1].toInt() and 0xFF)).toLong()
+            i += 2
+        }
+        while (sum shr 16 != 0L) sum = (sum and 0xFFFF) + (sum shr 16)
+        return sum.inv().toInt() and 0xFFFF
     }
 
     private fun stopVpn() {
@@ -249,9 +279,9 @@ class DnsVpnService : VpnService() {
         )
         return Notification.Builder(this, CHANNEL_ID)
             .setContentTitle("Family Screen Guard")
-            .setContentText("DNS 필터 활성화됨")
+            .setContentText("DNS filter active")
             .setSmallIcon(android.R.drawable.ic_lock_lock)
-            .addAction(Notification.Action.Builder(null, "중지", stopIntent).build())
+            .addAction(Notification.Action.Builder(null, "Stop", stopIntent).build())
             .setOngoing(true)
             .build()
     }
