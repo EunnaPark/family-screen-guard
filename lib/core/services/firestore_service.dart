@@ -31,7 +31,13 @@ class FirestoreService {
   Stream<List<Device>> devicesStream() => _devicesCol
       .orderBy('linkedAt', descending: true)
       .snapshots()
-      .map((s) => s.docs.map(Device.fromFirestore).toList());
+      .map((s) => s.docs.map(Device.fromFirestore).toList())
+      .timeout(
+        const Duration(seconds: 10),
+        onTimeout: (sink) => sink.addError(
+          'Connection timeout — Firestore rules may not be applied yet. Try refreshing.',
+        ),
+      );
 
   Future<void> addDevice(Device device) =>
       _devicesCol.doc(device.id).set(device.toMap());
@@ -46,7 +52,11 @@ class FirestoreService {
       .collection('config')
       .doc('rules')
       .snapshots()
-      .map(DeviceRules.fromFirestore);
+      .map(DeviceRules.fromFirestore)
+      .timeout(
+        const Duration(seconds: 10),
+        onTimeout: (sink) => sink.addError('Connection timeout — check Firestore rules'),
+      );
 
   Future<void> updateRules(String deviceId, DeviceRules rules) => _devicesCol
       .doc(deviceId)
