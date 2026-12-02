@@ -25,9 +25,11 @@ class DnsVpnService : VpnService() {
         private const val CHANNEL_ID = "dns_vpn_channel"
         private const val NOTIFICATION_ID = 1
         private const val DNS_PORT = 53
-        private const val FAKE_DNS_IP = "10.0.0.2"
-        private const val VPN_ADDRESS = "10.0.0.1"
-        private const val REAL_DNS = "8.8.8.8"
+        // Must not overlap the home network: many routers (Shaw, Rogers, Xfinity) use
+        // 10.0.0.1, and taking that address cuts the phone off from its gateway.
+        private const val FAKE_DNS_IP = "10.215.173.2"
+        private const val VPN_ADDRESS = "10.215.173.1"
+        private val UPSTREAM_DNS = listOf("8.8.8.8", "1.1.1.1")
 
         @Volatile var isRunning = false
         @Volatile var blocklist: Set<String> = emptySet()
@@ -61,7 +63,7 @@ class DnsVpnService : VpnService() {
 
         val builder = Builder()
             .setSession("Family Screen Guard")
-            .addAddress(VPN_ADDRESS, 24)
+            .addAddress(VPN_ADDRESS, 32)
             .addDnsServer(FAKE_DNS_IP)
             .addRoute(FAKE_DNS_IP, 32)
             .setMtu(1500)
@@ -92,28 +94,37 @@ class DnsVpnService : VpnService() {
         val output = FileOutputStream(fd)
         val buffer = ByteArray(32767)
 
-        while (running) {
-            val length = try {
-                input.read(buffer)
-            } catch (e: Exception) {
-                if (running) Log.e(TAG, "Read error: ${e.message}")
-                break
-            }
-            if (length <= 0) {
-                // Non-blocking fd: avoid a busy loop when idle.
-                try { Thread.sleep(10) } catch (e: InterruptedException) { break }
-                continue
-            }
-
-            val packet = buffer.copyOf(length)
-            // Forward lookups in parallel so one slow query doesn't stall the rest.
-            executor.execute {
-                val response = handlePacket(packet) ?: return@execute
-                try {
-                    synchronized(output) { output.write(response) }
+        try {
+            while (running) {
+                val length = try {
+                    input.read(buffer)
                 } catch (e: Exception) {
-                    Log.e(TAG, "Write error: ${e.message}")
+                    if (running) Log.e(TAG, "Read error: ${e.message}")
+                    break
                 }
+                if (length <= 0) {
+                    // Non-blocking fd: avoid a busy loop when idle.
+                    try { Thread.sleep(10) } catch (e: InterruptedException) { break }
+                    continue
+                }
+
+                val packet = buffer.copyOf(length)
+                // Forward lookups in parallel so one slow query doesn't stall the rest.
+                executor.execute {
+                    try {
+                        val response = handlePacket(packet) ?: return@execute
+                        synchronized(output) { output.write(response) }
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Packet error: ${e.message}")
+                    }
+                }
+            }
+        } finally {
+            // Fail open: if the loop dies while the VPN is up, every lookup would hang
+            // and the whole phone would look offline. Tear the VPN down instead.
+            if (running) {
+                Log.e(TAG, "Packet loop stopped unexpectedly; shutting VPN down")
+                stopVpn()
             }
         }
     }
@@ -181,28 +192,25 @@ class DnsVpnService : VpnService() {
         clientPort: Int,
         ipHeaderLen: Int
     ): ByteArray? {
-        return try {
-            val socket = DatagramSocket()
-            protect(socket)
-            socket.soTimeout = 3000
-
-            val sendPacket = DatagramPacket(
-                dnsQuery, dnsQuery.size,
-                InetAddress.getByName(REAL_DNS), DNS_PORT
-            )
-            socket.send(sendPacket)
-
-            val respBuffer = ByteArray(4096)
-            val recvPacket = DatagramPacket(respBuffer, respBuffer.size)
-            socket.receive(recvPacket)
-            socket.close()
-
-            val dnsResponse = respBuffer.copyOf(recvPacket.length)
-            buildResponse(originalPacket, dnsResponse, clientPort, ipHeaderLen, nxdomain = false)
-        } catch (e: Exception) {
-            Log.w(TAG, "Forward failed: ${e.message}")
-            null
+        for (server in UPSTREAM_DNS) {
+            try {
+                DatagramSocket().use { socket ->
+                    protect(socket)
+                    socket.soTimeout = 2000
+                    socket.send(
+                        DatagramPacket(dnsQuery, dnsQuery.size, InetAddress.getByName(server), DNS_PORT)
+                    )
+                    val respBuffer = ByteArray(4096)
+                    val recvPacket = DatagramPacket(respBuffer, respBuffer.size)
+                    socket.receive(recvPacket)
+                    val dnsResponse = respBuffer.copyOf(recvPacket.length)
+                    return buildResponse(originalPacket, dnsResponse, clientPort, ipHeaderLen, nxdomain = false)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Forward to $server failed: ${e.message}")
+            }
         }
+        return null
     }
 
     private fun buildResponse(
