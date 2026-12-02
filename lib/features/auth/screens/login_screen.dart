@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/services/auth_service.dart';
 
@@ -125,6 +126,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       child: Text(
                         _isLogin ? "Don't have an account? Sign Up" : 'Already have an account? Sign In',
                       ),
+                    ),
+                    const Divider(height: 32),
+                    OutlinedButton.icon(
+                      onPressed: () => context.push('/child/setup'),
+                      icon: const Icon(Icons.child_care_rounded),
+                      label: const Text('Register as Child Device'),
                     ),
                   ],
                 ),
