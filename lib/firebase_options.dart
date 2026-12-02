@@ -15,10 +15,9 @@ class DefaultFirebaseOptions {
     }
   }
 
-  // TODO: replace appId with the value from Firebase Console → Project settings → Web app
   static const FirebaseOptions web = FirebaseOptions(
     apiKey: 'AIzaSyDHomKrjUmtJH7bc2aRWH8vL8ff0Sz4AHc',
-    appId: 'REPLACE_WITH_WEB_APP_ID',
+    appId: '1:328496570364:web:2584fd8d3902af55b15c79',
     messagingSenderId: '328496570364',
     projectId: 'family-screen-guard-78551',
     authDomain: 'family-screen-guard-78551.firebaseapp.com',
