@@ -1,0 +1,50 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    match /users/{userId} {
+
+      // 부모: 본인 계정 전체 접근
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+
+      match /devices/{deviceId} {
+        // 부모: 기기 등록/수정/삭제
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+
+        // 아이 기기: 본인 기기 규칙/설정 읽기 (비로그인)
+        match /rules/{doc} {
+          allow read: if true;
+          allow write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        match /notificationSettings/{doc} {
+          allow read: if true;
+          allow write: if request.auth != null && request.auth.uid == userId;
+        }
+
+        // 아이 기기: 사용량 기록 쓰기 (비로그인)
+        match /usage/{doc} {
+          allow read: if request.auth != null && request.auth.uid == userId;
+          allow write: if true;
+        }
+
+        // 아이 기기: FCM 토큰 저장 (비로그인)
+        match /fcmToken/{doc} {
+          allow read: if request.auth != null && request.auth.uid == userId;
+          allow write: if true;
+        }
+      }
+
+      // 아이 기기: 시간 연장 요청 쓰기 (비로그인)
+      match /extensionRequests/{doc} {
+        allow read: if request.auth != null && request.auth.uid == userId;
+        allow write: if true;
+      }
+    }
+
+    // 나머지 모두 차단
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
