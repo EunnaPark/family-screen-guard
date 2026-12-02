@@ -1,0 +1,70 @@
+package com.guardapp.family_screen_guard
+
+import android.app.AppOpsManager
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
+import android.content.Context
+import android.content.Intent
+import android.os.Process
+import android.provider.Settings
+import java.util.Calendar
+
+object UsageReader {
+
+    fun hasPermission(context: Context): Boolean {
+        val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+        val mode = appOps.unsafeCheckOpNoThrow(
+            AppOpsManager.OPSTR_GET_USAGE_STATS,
+            Process.myUid(),
+            context.packageName
+        )
+        return mode == AppOpsManager.MODE_ALLOWED
+    }
+
+    fun openSettings(context: Context) {
+        context.startActivity(
+            Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
+
+    /** Foreground minutes per launchable app since local midnight. */
+    @Suppress("DEPRECATION")
+    fun todayUsage(context: Context): List<Map<String, Any>> {
+        val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+        val pm = context.packageManager
+        val start = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val now = System.currentTimeMillis()
+
+        val resumedAt = HashMap<String, Long>()
+        val totalMs = HashMap<String, Long>()
+        val events = usm.queryEvents(start, now)
+        val e = UsageEvents.Event()
+        while (events.hasNextEvent()) {
+            events.getNextEvent(e)
+            when (e.eventType) {
+                UsageEvents.Event.MOVE_TO_FOREGROUND -> resumedAt[e.packageName] = e.timeStamp
+                UsageEvents.Event.MOVE_TO_BACKGROUND -> {
+                    val t = resumedAt.remove(e.packageName) ?: continue
+                    totalMs[e.packageName] = (totalMs[e.packageName] ?: 0L) + (e.timeStamp - t)
+                }
+            }
+        }
+        for ((pkg, t) in resumedAt) {
+            totalMs[pkg] = (totalMs[pkg] ?: 0L) + (now - t)
+        }
+
+        return totalMs.mapNotNull { (pkg, ms) ->
+            val minutes = (ms / 60_000L).toInt()
+            // Skip the home screen and system UI: they have no launcher entry.
+            if (minutes < 1 || pkg == context.packageName ||
+                pm.getLaunchIntentForPackage(pkg) == null) return@mapNotNull null
+            val name = try {
+                pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+            } catch (ex: Exception) { pkg }
+            mapOf("package" to pkg, "name" to name, "minutes" to minutes)
+        }
+    }
+}

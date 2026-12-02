@@ -11,6 +11,7 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val CHANNEL = "com.guardapp.family_screen_guard/vpn"
+        private const val USAGE_CHANNEL = "com.guardapp.family_screen_guard/usage"
         private const val VPN_REQUEST_CODE = 100
     }
 
@@ -41,6 +42,25 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     }
                     "isRunning" -> result.success(DnsVpnService.isRunning)
+                    else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, USAGE_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "hasPermission" -> result.success(UsageReader.hasPermission(this))
+                    "openSettings" -> {
+                        UsageReader.openSettings(this)
+                        result.success(true)
+                    }
+                    "todayUsage" -> Thread {
+                        val data = try { UsageReader.todayUsage(this) } catch (e: Exception) { null }
+                        runOnUiThread {
+                            if (data == null) result.error("USAGE_ERROR", "Could not read usage", null)
+                            else result.success(data)
+                        }
+                    }.start()
                     else -> result.notImplemented()
                 }
             }

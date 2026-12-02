@@ -1,0 +1,54 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+final usageServiceProvider = Provider<UsageService>((ref) => UsageService());
+
+/// Reads today's per-app screen time on the child phone and uploads it.
+class UsageService {
+  static const _channel = MethodChannel('com.guardapp.family_screen_guard/usage');
+
+  Future<bool> hasPermission() async {
+    if (kIsWeb) return false;
+    return await _channel.invokeMethod<bool>('hasPermission') ?? false;
+  }
+
+  Future<void> openSettings() async {
+    if (kIsWeb) return;
+    await _channel.invokeMethod('openSettings');
+  }
+
+  Future<void> report({required String parentUid, required String deviceId}) async {
+    if (kIsWeb || !await hasPermission()) return;
+
+    final raw = await _channel.invokeListMethod<Map>('todayUsage') ?? [];
+    final apps = <String, Map<String, dynamic>>{};
+    var total = 0;
+    for (final a in raw) {
+      final minutes = a['minutes'] as int;
+      // Firestore field names can't hold dots reliably; keep the real name separately.
+      apps[(a['package'] as String).replaceAll('.', '_')] = {
+        'name': a['name'],
+        'minutes': minutes,
+      };
+      total += minutes;
+    }
+
+    final now = DateTime.now();
+    final day =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    await FirebaseFirestore.instance
+        .collection('users')
+        .doc(parentUid)
+        .collection('devices')
+        .doc(deviceId)
+        .collection('usageStats')
+        .doc(day)
+        .set({
+      'apps': apps,
+      'totalMinutes': total,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+}

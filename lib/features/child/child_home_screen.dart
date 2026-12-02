@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -5,6 +7,7 @@ import '../../core/services/device_identity_service.dart';
 import '../../core/services/firestore_service.dart';
 import '../../core/services/notification_service.dart';
 import '../../core/services/rules_sync_service.dart';
+import '../../core/services/usage_service.dart';
 import '../../core/services/vpn_service.dart';
 
 class ChildHomeScreen extends ConsumerStatefulWidget {
@@ -14,14 +17,46 @@ class ChildHomeScreen extends ConsumerStatefulWidget {
   ConsumerState<ChildHomeScreen> createState() => _ChildHomeScreenState();
 }
 
-class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen> {
+class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
+    with WidgetsBindingObserver {
   bool _requestSent = false;
+  bool _usageAllowed = true;
+  Timer? _usageTimer;
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _usageTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Re-check after returning from the usage access settings screen.
+    if (state == AppLifecycleState.resumed) _reportUsage();
+  }
+
+  Future<void> _reportUsage() async {
+    final identity = ref.read(deviceIdentityServiceProvider);
+    final usage = ref.read(usageServiceProvider);
+    final allowed = await usage.hasPermission();
+    if (mounted && allowed != _usageAllowed) setState(() => _usageAllowed = allowed);
+    if (!allowed || identity.parentUid == null || identity.deviceId == null) return;
+    try {
+      await usage.report(parentUid: identity.parentUid!, deviceId: identity.deviceId!);
+    } catch (e) {
+      debugPrint('[Usage] report failed: $e');
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _usageTimer = Timer.periodic(const Duration(minutes: 5), (_) => _reportUsage());
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final identity = ref.read(deviceIdentityServiceProvider);
+      _reportUsage();
       // 규칙 실시간 구독 시작
       ref.read(rulesSyncServiceProvider).start(identity);
       // FCM 권한 요청 + 토큰 저장
@@ -68,6 +103,19 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen> {
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
+          if (!_usageAllowed) ...[
+            Card(
+              color: scheme.errorContainer,
+              child: ListTile(
+                leading: Icon(Icons.bar_chart_rounded, color: scheme.onErrorContainer),
+                title: const Text('Allow usage access'),
+                subtitle: const Text(
+                    'Tap, find Family Screen Guard, and turn on "Permit usage access" so your parent can see screen time.'),
+                onTap: () => ref.read(usageServiceProvider).openSettings(),
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
           // VPN 상태 카드
           Card(
             color: vpnRunning
