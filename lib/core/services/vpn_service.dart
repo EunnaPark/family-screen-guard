@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -16,6 +17,7 @@ class VpnService {
   Stream<bool> get runningStream => _runningController.stream;
 
   Future<bool> startVpn(List<String> blocklist) async {
+    if (kIsWeb) return false;
     try {
       final result = await _channel.invokeMethod<bool>(
         'startVpn',
@@ -30,15 +32,18 @@ class VpnService {
   }
 
   Future<void> stopVpn() async {
+    if (kIsWeb) return;
     await _channel.invokeMethod('stopVpn');
     _runningController.add(false);
   }
 
   Future<void> updateBlocklist(List<String> blocklist) async {
+    if (kIsWeb) return;
     await _channel.invokeMethod('updateBlocklist', {'blocklist': blocklist});
   }
 
   Future<bool> isRunning() async {
+    if (kIsWeb) return false;
     return await _channel.invokeMethod<bool>('isRunning') ?? false;
   }
 }

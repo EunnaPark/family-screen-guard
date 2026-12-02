@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart'
 
 class DefaultFirebaseOptions {
   static FirebaseOptions get currentPlatform {
-    if (kIsWeb) throw UnsupportedError('Web not supported');
+    if (kIsWeb) return web;
     switch (defaultTargetPlatform) {
       case TargetPlatform.android:
         return android;
@@ -14,6 +14,16 @@ class DefaultFirebaseOptions {
         throw UnsupportedError('Platform not supported');
     }
   }
+
+  // TODO: replace appId with the value from Firebase Console → Project settings → Web app
+  static const FirebaseOptions web = FirebaseOptions(
+    apiKey: 'AIzaSyDHomKrjUmtJH7bc2aRWH8vL8ff0Sz4AHc',
+    appId: 'REPLACE_WITH_WEB_APP_ID',
+    messagingSenderId: '328496570364',
+    projectId: 'family-screen-guard-78551',
+    authDomain: 'family-screen-guard-78551.firebaseapp.com',
+    storageBucket: 'family-screen-guard-78551.firebasestorage.app',
+  );
 
   static const FirebaseOptions android = FirebaseOptions(
     apiKey: 'AIzaSyDHomKrjUmtJH7bc2aRWH8vL8ff0Sz4AHc',

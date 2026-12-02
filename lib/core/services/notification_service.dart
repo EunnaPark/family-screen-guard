@@ -24,18 +24,21 @@ class NotificationService {
     if (_initialized) return;
     _initialized = true;
 
-    const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
-    const iosInit = DarwinInitializationSettings(
-      requestAlertPermission: false,
-      requestBadgePermission: false,
-      requestSoundPermission: false,
-    );
-    await _plugin.initialize(
-      const InitializationSettings(android: androidInit, iOS: iosInit),
-    );
+    if (!kIsWeb) {
+      const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
+      const iosInit = DarwinInitializationSettings(
+        requestAlertPermission: false,
+        requestBadgePermission: false,
+        requestSoundPermission: false,
+      );
+      await _plugin.initialize(
+        const InitializationSettings(android: androidInit, iOS: iosInit),
+      );
+    }
 
-    // FCM 포그라운드 메시지 → 로컬 알림으로 표시
+    // FCM 포그라운드 메시지 → 로컬 알림으로 표시 (웹은 브라우저 알림 미지원)
     FirebaseMessaging.onMessage.listen((msg) {
+      if (kIsWeb) return;
       final title = msg.notification?.title ?? '알림';
       final body = msg.notification?.body ?? '';
       showNotification(title: title, body: body);
@@ -92,12 +95,13 @@ class NotificationService {
     }
   }
 
-  /// 로컬 알림 표시
+  /// 로컬 알림 표시 (웹은 no-op)
   Future<void> showNotification({
     required String title,
     required String body,
     int id = 0,
   }) async {
+    if (kIsWeb) return;
     const androidDetails = AndroidNotificationDetails(
       _channelId,
       _channelName,
