@@ -1,4 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -27,46 +26,26 @@ class _ChildSetupScreenState extends ConsumerState<ChildSetupScreen> {
   Future<void> _register() async {
     final raw = _codeCtrl.text.trim();
     final parts = raw.split(':');
-    if (parts.length != 2 || parts[0].isEmpty || parts[1].isEmpty) {
-      setState(() => _error = 'Invalid code format (copy it from the parent app)');
+    if (parts.length != 2 || parts[0].length < 20 || parts[1].isEmpty) {
+      setState(() => _error = 'Invalid code — copy it exactly from the parent app');
       return;
     }
 
     final parentUid = parts[0];
     final deviceId = parts[1];
 
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    setState(() { _loading = true; _error = null; });
 
     try {
-      // Firestore에서 기기 존재 여부 확인
-      final doc = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(parentUid)
-          .collection('devices')
-          .doc(deviceId)
-          .get();
-
-      if (!doc.exists) {
-        setState(() {
-          _error = 'Pairing code not found. Please check the code in the parent app.';
-          _loading = false;
-        });
-        return;
-      }
-
       final identity = ref.read(deviceIdentityServiceProvider);
       await identity.registerAsChildDevice(
         deviceId: deviceId,
         parentUid: parentUid,
       );
-
       if (mounted) context.go('/child/home');
     } catch (e) {
       setState(() {
-        _error = 'Registration error: $e';
+        _error = 'Registration failed: $e';
         _loading = false;
       });
     }
