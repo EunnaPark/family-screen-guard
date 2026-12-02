@@ -28,12 +28,14 @@ class BedtimeSchedule {
 }
 
 class DeviceRules {
+  final bool filterEnabled;
   final List<String> blockedDomains;
   final List<String> blockedApps;
   final Map<String, int> dailyLimits; // appId → minutes
   final BedtimeSchedule bedtime;
 
   const DeviceRules({
+    this.filterEnabled = false,
     required this.blockedDomains,
     required this.blockedApps,
     required this.dailyLimits,
@@ -48,6 +50,7 @@ class DeviceRules {
       );
 
   factory DeviceRules.fromMap(Map<String, dynamic> d) => DeviceRules(
+        filterEnabled: d['filterEnabled'] as bool? ?? false,
         blockedDomains: List<String>.from(d['blockedDomains'] ?? []),
         blockedApps: List<String>.from(d['blockedApps'] ?? []),
         dailyLimits: Map<String, int>.from(d['dailyLimits'] ?? {}),
@@ -61,6 +64,7 @@ class DeviceRules {
   }
 
   Map<String, dynamic> toMap() => {
+        'filterEnabled': filterEnabled,
         'blockedDomains': blockedDomains,
         'blockedApps': blockedApps,
         'dailyLimits': dailyLimits,

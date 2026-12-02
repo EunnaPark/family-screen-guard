@@ -60,9 +60,21 @@ class RulesSyncService {
         debugPrint('[RulesSync] Rules updated — '
             '${rules.blockedDomains.length} domains blocked');
 
-        final isRunning = await vpnService.isRunning();
-        if (isRunning) {
-          await vpnService.updateBlocklist(rules.blockedDomains);
+        final inBedtime = rules.bedtime.enabled &&
+            _isInBedtime(TimeOfDay.now(), rules.bedtime);
+        final shouldRun = rules.filterEnabled || inBedtime;
+
+        try {
+          final isRunning = await vpnService.isRunning();
+          if (shouldRun && !isRunning) {
+            await vpnService.startVpn(rules.blockedDomains);
+          } else if (shouldRun && isRunning) {
+            await vpnService.updateBlocklist(rules.blockedDomains);
+          } else if (!shouldRun && isRunning) {
+            await vpnService.stopVpn();
+          }
+        } catch (e) {
+          debugPrint('[RulesSync] VPN error: $e');
         }
 
         await _checkBedtime(rules);

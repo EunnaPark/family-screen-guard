@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/models/device_rules.dart';
 import '../../core/models/notification_settings.dart';
 import '../../core/services/firestore_service.dart';
-import '../../core/services/vpn_service.dart';
 
 class DeviceScreen extends ConsumerWidget {
   const DeviceScreen({super.key, required this.deviceId});
@@ -82,14 +81,13 @@ class _BlocklistTab extends ConsumerWidget {
     final rulesAsync = ref.watch(
       rulesProvider(deviceId),
     );
-    final vpnRunning = ref.watch(vpnRunningProvider).valueOrNull ?? false;
 
     return rulesAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Center(child: Text('$e')),
       data: (rules) => Column(
         children: [
-          _VpnToggle(deviceId: deviceId, rules: rules, vpnRunning: vpnRunning),
+          _VpnToggle(deviceId: deviceId, rules: rules),
           const Divider(height: 1),
           Expanded(
             child: rules.blockedDomains.isEmpty
@@ -149,16 +147,15 @@ class _VpnToggle extends ConsumerWidget {
   const _VpnToggle({
     required this.deviceId,
     required this.rules,
-    required this.vpnRunning,
   });
 
   final String deviceId;
   final DeviceRules rules;
-  final bool vpnRunning;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
+    final vpnRunning = rules.filterEnabled;
 
     return Container(
       color: vpnRunning
@@ -185,7 +182,7 @@ class _VpnToggle extends ConsumerWidget {
                 ),
                 Text(
                   vpnRunning
-                      ? 'Blocking ${rules.blockedDomains.length} domain(s)'
+                      ? 'Blocking ${rules.blockedDomains.length} domain(s) on the child\'s phone'
                       : 'Filtering is disabled',
                   style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
                 ),
@@ -195,11 +192,16 @@ class _VpnToggle extends ConsumerWidget {
           Switch(
             value: vpnRunning,
             onChanged: (on) async {
-              final vpn = ref.read(vpnServiceProvider);
-              if (on) {
-                await vpn.startVpn(rules.blockedDomains);
-              } else {
-                await vpn.stopVpn();
+              try {
+                await ref
+                    .read(firestoreServiceProvider)
+                    .setFilterEnabled(deviceId, on);
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Failed: $e')),
+                  );
+                }
               }
             },
           ),

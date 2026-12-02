@@ -72,15 +72,23 @@ class FirestoreService {
       .doc('rules')
       .set(rules.toMap());
 
+  Future<void> setFilterEnabled(String deviceId, bool enabled) =>
+      _devicesCol.doc(deviceId).collection('config').doc('rules').set(
+        {'filterEnabled': enabled},
+        SetOptions(merge: true),
+      );
+
   Future<void> addBlockedDomain(String deviceId, String domain) =>
-      _devicesCol.doc(deviceId).collection('config').doc('rules').update({
-        'blockedDomains': FieldValue.arrayUnion([domain]),
-      });
+      _devicesCol.doc(deviceId).collection('config').doc('rules').set(
+        {'blockedDomains': FieldValue.arrayUnion([domain])},
+        SetOptions(merge: true),
+      );
 
   Future<void> removeBlockedDomain(String deviceId, String domain) =>
-      _devicesCol.doc(deviceId).collection('config').doc('rules').update({
-        'blockedDomains': FieldValue.arrayRemove([domain]),
-      });
+      _devicesCol.doc(deviceId).collection('config').doc('rules').set(
+        {'blockedDomains': FieldValue.arrayRemove([domain])},
+        SetOptions(merge: true),
+      );
 
   // ── Notification settings ─────────────────────────────────
 
