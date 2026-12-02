@@ -1,0 +1,33 @@
+default_platform(:android)
+
+platform :android do
+
+  desc "내부 테스트 트랙에 AAB 업로드"
+  lane :internal do
+    upload_to_play_store(
+      track: "internal",
+      aab: "../build/app/outputs/bundle/release/app-release.aab",
+      release_status: "draft"
+    )
+  end
+
+  desc "프로덕션 트랙에 AAB 업로드 (단계적 출시 10%)"
+  lane :production do
+    upload_to_play_store(
+      track: "production",
+      aab: "../build/app/outputs/bundle/release/app-release.aab",
+      rollout: "0.1"
+    )
+  end
+
+  desc "빌드 + 내부 테스트 업로드 한 번에"
+  lane :deploy do
+    sh("cd .. && flutter build appbundle --release")
+    upload_to_play_store(
+      track: "internal",
+      aab: "../build/app/outputs/bundle/release/app-release.aab",
+      release_status: "draft"
+    )
+  end
+
+end
