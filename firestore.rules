@@ -3,41 +3,38 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     match /users/{userId} {
-
-      // 부모: 본인 계정 전체 접근
       allow read, write: if request.auth != null && request.auth.uid == userId;
 
       match /devices/{deviceId} {
-        // 부모: 기기 등록/수정/삭제
+        // 부모: 기기 문서 읽기/쓰기
         allow read, write: if request.auth != null && request.auth.uid == userId;
 
-        // 아이 기기: 본인 기기 규칙/설정 읽기 (비로그인)
-        match /rules/{doc} {
-          allow read: if true;
-          allow write: if request.auth != null && request.auth.uid == userId;
+        match /config/{doc} {
+          // 부모: 설정 읽기/쓰기
+          allow read, write: if request.auth != null && request.auth.uid == userId;
+          // 아이 기기: 설정 읽기 (rules, notificationSettings)
+          allow read: if request.auth == null;
         }
 
-        match /notificationSettings/{doc} {
-          allow read: if true;
-          allow write: if request.auth != null && request.auth.uid == userId;
-        }
-
-        // 아이 기기: 사용량 기록 쓰기 (비로그인)
-        match /usage/{doc} {
+        match /usageStats/{doc} {
+          // 부모: 사용량 읽기
           allow read: if request.auth != null && request.auth.uid == userId;
+          // 아이 기기: 사용량 쓰기
           allow write: if true;
         }
 
-        // 아이 기기: FCM 토큰 저장 (비로그인)
-        match /fcmToken/{doc} {
-          allow read: if request.auth != null && request.auth.uid == userId;
-          allow write: if true;
+        match /alerts/{doc} {
+          // 아이 기기: 알림 읽기
+          allow read: if true;
+          // 부모: 알림 쓰기
+          allow write: if request.auth != null && request.auth.uid == userId;
         }
       }
 
-      // 아이 기기: 시간 연장 요청 쓰기 (비로그인)
       match /extensionRequests/{doc} {
+        // 부모: 연장 요청 읽기
         allow read: if request.auth != null && request.auth.uid == userId;
+        // 아이 기기: 연장 요청 쓰기
         allow write: if true;
       }
     }
