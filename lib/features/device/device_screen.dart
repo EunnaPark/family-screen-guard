@@ -27,10 +27,10 @@ class DeviceScreen extends ConsumerWidget {
         appBar: AppBar(
           title: Text(device.name),
           bottom: const TabBar(tabs: [
-            Tab(text: '차단'),
-            Tab(text: '취침 모드'),
-            Tab(text: '사용량'),
-            Tab(text: '알림'),
+            Tab(text: 'Block'),
+            Tab(text: 'Bedtime'),
+            Tab(text: 'Usage'),
+            Tab(text: 'Notifications'),
           ]),
         ),
         body: TabBarView(children: [
@@ -76,12 +76,12 @@ class _BlocklistTab extends ConsumerWidget {
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text('차단 도메인 (${rules.blockedDomains.length})',
+                              Text('Blocked Domains (${rules.blockedDomains.length})',
                                   style: const TextStyle(fontWeight: FontWeight.bold)),
                               TextButton.icon(
                                 onPressed: () => _showAddDialog(context, ref),
                                 icon: const Icon(Icons.add, size: 16),
-                                label: const Text('추가'),
+                                label: const Text('Add'),
                               ),
                             ],
                           ),
@@ -150,7 +150,7 @@ class _VpnToggle extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  vpnRunning ? 'DNS 필터 활성화됨' : 'DNS 필터 꺼짐',
+                  vpnRunning ? 'DNS Filter Active' : 'DNS Filter Off',
                   style: TextStyle(
                     fontWeight: FontWeight.w600,
                     color: vpnRunning ? scheme.primary : scheme.onSurface,
@@ -158,8 +158,8 @@ class _VpnToggle extends ConsumerWidget {
                 ),
                 Text(
                   vpnRunning
-                      ? '${rules.blockedDomains.length}개 도메인 차단 중'
-                      : '차단이 적용되지 않습니다',
+                      ? 'Blocking ${rules.blockedDomains.length} domain(s)'
+                      : 'Filtering is disabled',
                   style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
                 ),
               ],
@@ -195,16 +195,16 @@ class _EmptyBlocklist extends StatelessWidget {
           Icon(Icons.block_rounded, size: 56,
               color: Theme.of(context).colorScheme.outlineVariant),
           const SizedBox(height: 12),
-          const Text('차단 목록이 비어있어요',
+          const Text('No domains blocked',
               style: TextStyle(fontWeight: FontWeight.w600)),
           const SizedBox(height: 4),
-          Text('차단할 도메인을 추가해보세요',
+          Text('Add domains to block',
               style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
           const SizedBox(height: 20),
           FilledButton.icon(
             onPressed: onAdd,
             icon: const Icon(Icons.add),
-            label: const Text('도메인 추가'),
+            label: const Text('Add Domain'),
           ),
         ],
       ),
@@ -246,7 +246,7 @@ class _AddDomainDialogState extends State<_AddDomainDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('도메인 차단 추가'),
+      title: const Text('Block a Domain'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -255,14 +255,14 @@ class _AddDomainDialogState extends State<_AddDomainDialog> {
             controller: _ctrl,
             autofocus: true,
             decoration: const InputDecoration(
-              labelText: '도메인',
+              labelText: 'Domain',
               hintText: 'tiktok.com',
               border: OutlineInputBorder(),
             ),
             onSubmitted: _add,
           ),
           const SizedBox(height: 12),
-          const Text('빠른 추가:', style: TextStyle(fontSize: 12)),
+          const Text('Quick add:', style: TextStyle(fontSize: 12)),
           const SizedBox(height: 6),
           Wrap(
             spacing: 6,
@@ -277,11 +277,11 @@ class _AddDomainDialogState extends State<_AddDomainDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('취소'),
+          child: const Text('Cancel'),
         ),
         FilledButton(
           onPressed: _loading ? null : () => _add(_ctrl.text),
-          child: const Text('추가'),
+          child: const Text('Add'),
         ),
       ],
     );
@@ -307,12 +307,12 @@ class _BedtimeTab extends ConsumerWidget {
         padding: const EdgeInsets.all(16),
         children: [
           SwitchListTile(
-            title: const Text('취침 모드',
+            title: const Text('Bedtime Mode',
                 style: TextStyle(fontWeight: FontWeight.w600)),
             subtitle: Text(
               rules.bedtime.enabled
-                  ? '${rules.bedtime.start} ~ ${rules.bedtime.end} 차단'
-                  : '비활성화됨',
+                  ? '${rules.bedtime.start} – ${rules.bedtime.end} blocked'
+                  : 'Disabled',
             ),
             value: rules.bedtime.enabled,
             onChanged: (v) {
@@ -326,7 +326,7 @@ class _BedtimeTab extends ConsumerWidget {
           ),
           const Divider(),
           _TimeTile(
-            label: '시작 시간',
+            label: 'Start time',
             time: rules.bedtime.start,
             onChanged: (t) {
               final updated = rules.toMap();
@@ -338,7 +338,7 @@ class _BedtimeTab extends ConsumerWidget {
             },
           ),
           _TimeTile(
-            label: '종료 시간',
+            label: 'End time',
             time: rules.bedtime.end,
             onChanged: (t) {
               final updated = rules.toMap();
@@ -402,7 +402,7 @@ class _UsageTab extends ConsumerWidget {
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Center(child: Text('$e')),
       data: (usage) => usage == null || usage.apps.isEmpty
-          ? const Center(child: Text('오늘 사용 기록이 없어요'))
+          ? const Center(child: Text('No usage data today'))
           : ListView.builder(
               padding: const EdgeInsets.all(16),
               itemCount: usage.apps.length + 1,
@@ -415,10 +415,10 @@ class _UsageTab extends ConsumerWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('오늘 총 사용 시간',
+                        const Text('Total screen time today',
                             style: TextStyle(fontWeight: FontWeight.bold)),
                         Text(
-                          h > 0 ? '$h시간 ${m}분' : '${m}분',
+                          h > 0 ? '${h}h ${m}m' : '${m}m',
                           style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
                         ),
                       ],
@@ -439,7 +439,7 @@ class _UsageTab extends ConsumerWidget {
                         children: [
                           Text(app.appName,
                               style: const TextStyle(fontWeight: FontWeight.w500)),
-                          Text('${app.minutes}분',
+                          Text('${app.minutes}m',
                               style: const TextStyle(fontWeight: FontWeight.w600)),
                         ],
                       ),
@@ -482,8 +482,8 @@ class _NotificationTab extends ConsumerWidget {
             icon: settings.enabled
                 ? Icons.notifications_active_rounded
                 : Icons.notifications_off_rounded,
-            title: '알림',
-            subtitle: settings.enabled ? '켜짐' : '꺼짐',
+            title: 'Notifications',
+            subtitle: settings.enabled ? 'On' : 'Off',
             value: settings.enabled,
             isMain: true,
             onChanged: (v) => _update(ref, settings.copyWith(enabled: v)),
@@ -497,8 +497,8 @@ class _NotificationTab extends ConsumerWidget {
               children: [
                 _NotifToggleCard(
                   icon: Icons.bedtime_rounded,
-                  title: '취침 모드 알림',
-                  subtitle: '취침 시간이 되면 아이 기기에 알림을 보냅니다',
+                  title: 'Bedtime Alert',
+                  subtitle: "Send a notification to the child's device at bedtime",
                   value: settings.bedtimeAlert,
                   onChanged: settings.enabled
                       ? (v) => _update(ref, settings.copyWith(bedtimeAlert: v))
@@ -507,8 +507,8 @@ class _NotificationTab extends ConsumerWidget {
                 const SizedBox(height: 8),
                 _NotifToggleCard(
                   icon: Icons.timer_outlined,
-                  title: '시간 연장 요청',
-                  subtitle: '아이가 부모에게 시간 연장을 요청할 수 있습니다',
+                  title: 'Time Extension Request',
+                  subtitle: 'Allow the child to request more screen time from the parent',
                   value: settings.extensionRequest,
                   onChanged: settings.enabled
                       ? (v) =>
@@ -527,7 +527,7 @@ class _NotificationTab extends ConsumerWidget {
                 ? () => _showSendAlertDialog(context, ref)
                 : null,
             icon: const Icon(Icons.send_rounded),
-            label: const Text('지금 알림 보내기'),
+            label: const Text('Send Notification Now'),
           ),
         ],
       ),
@@ -545,21 +545,21 @@ class _NotificationTab extends ConsumerWidget {
     showDialog(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Text('알림 보내기'),
+        title: const Text('Send Notification'),
         content: TextField(
           controller: bodyCtrl,
           autofocus: true,
           maxLines: 3,
           decoration: const InputDecoration(
-            labelText: '메시지',
-            hintText: '예) 숙제 다 했니?',
+            labelText: 'Message',
+            hintText: 'e.g. Have you finished your homework?',
             border: OutlineInputBorder(),
           ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('취소'),
+            child: const Text('Cancel'),
           ),
           FilledButton(
             onPressed: () async {
@@ -567,17 +567,17 @@ class _NotificationTab extends ConsumerWidget {
               if (msg.isEmpty) return;
               await ref.read(firestoreServiceProvider).sendAlertToDevice(
                     deviceId: deviceId,
-                    title: '부모로부터 메시지',
+                    title: 'Message from Parent',
                     body: msg,
                   );
               if (context.mounted) {
                 Navigator.pop(context);
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('알림을 전송했어요')),
+                  const SnackBar(content: Text('Notification sent')),
                 );
               }
             },
-            child: const Text('전송'),
+            child: const Text('Send'),
           ),
         ],
       ),

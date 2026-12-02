@@ -91,7 +91,7 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          vpnRunning ? 'DNS 필터 활성' : 'DNS 필터 꺼짐',
+                          vpnRunning ? 'DNS Filter Active' : 'DNS Filter Off',
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
@@ -102,7 +102,7 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen> {
                         ),
                         if (rules != null)
                           Text(
-                            '${rules.blockedDomains.length}개 도메인 차단됨',
+                            '${rules.blockedDomains.length} domain(s) blocked',
                             style: TextStyle(
                               color: vpnRunning
                                   ? scheme.onPrimaryContainer.withAlpha(200)
@@ -123,7 +123,7 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen> {
             Card(
               child: ListTile(
                 leading: const Icon(Icons.bedtime_rounded),
-                title: const Text('취침 모드 설정됨'),
+                title: const Text('Bedtime Mode Active'),
                 subtitle: Text(
                     '${rules!.bedtime.start} ~ ${rules.bedtime.end}'),
               ),
@@ -138,20 +138,20 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen> {
                     child: ListTile(
                       leading:
                           Icon(Icons.check_circle, color: scheme.primary),
-                      title: const Text('연장 요청을 보냈어요'),
+                      title: const Text('Request Sent'),
                       subtitle:
-                          const Text('부모가 확인하면 알려드릴게요'),
+                          const Text("We'll let you know when the parent responds"),
                     ),
                   )
                 : OutlinedButton.icon(
                     onPressed: () => _sendExtensionRequest(identity),
                     icon: const Icon(Icons.timer_outlined),
-                    label: const Text('시간 연장 요청하기'),
+                    label: const Text('Request More Time'),
                   ),
 
           const SizedBox(height: 16),
           Text(
-            '이 기기는 부모의 설정에 따라 관리됩니다.',
+            'This device is managed by your parent\'s settings.',
             textAlign: TextAlign.center,
             style: TextStyle(
                 fontSize: 12, color: scheme.onSurfaceVariant),
@@ -167,13 +167,13 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen> {
       await ref.read(firestoreServiceProvider).sendExtensionRequest(
             parentUid: identity.parentUid!,
             deviceId: identity.deviceId!,
-            deviceName: '아이 기기',
+            deviceName: "Child's Device",
           );
       if (mounted) setState(() => _requestSent = true);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('요청 실패: $e')),
+          SnackBar(content: Text('Request failed: $e')),
         );
       }
     }
@@ -183,20 +183,20 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen> {
     showDialog(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Text('기기 정보'),
+        title: const Text('Device Info'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('기기 ID: ${identity.deviceId ?? '-'}'),
+            Text('Device ID: ${identity.deviceId ?? '-'}'),
             const SizedBox(height: 4),
-            Text('부모 UID: ${identity.parentUid ?? '-'}'),
+            Text('Parent UID: ${identity.parentUid ?? '-'}'),
           ],
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('닫기'),
+            child: const Text('Close'),
           ),
         ],
       ),

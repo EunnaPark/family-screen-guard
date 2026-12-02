@@ -24,10 +24,10 @@ class DeviceCard extends StatelessWidget {
     final hours = totalMin ~/ 60;
     final mins = totalMin % 60;
     final usageText = totalMin == 0
-        ? '오늘 사용 없음'
+        ? 'No usage today'
         : hours > 0
-            ? '$hours시간 ${mins}분'
-            : '${mins}분';
+            ? '${hours}h ${mins}m'
+            : '${mins}m';
 
     return Card(
       margin: EdgeInsets.zero,
@@ -66,7 +66,7 @@ class DeviceCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '오늘 사용: $usageText',
+                      'Today: $usageText',
                       style: TextStyle(
                         fontSize: 13,
                         color: scheme.onSurfaceVariant,
@@ -80,7 +80,7 @@ class DeviceCard extends StatelessWidget {
               const SizedBox(width: 8),
               IconButton(
                 icon: Icon(Icons.qr_code_rounded, color: scheme.onSurfaceVariant),
-                tooltip: '등록 코드',
+                tooltip: 'Pairing code',
                 onPressed: onShowCode,
               ),
               Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),

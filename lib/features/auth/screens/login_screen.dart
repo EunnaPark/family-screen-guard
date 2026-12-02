@@ -70,7 +70,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      _isLogin ? '부모 계정으로 로그인하세요' : '새 계정을 만드세요',
+                      _isLogin ? 'Sign in to your parent account' : 'Create a new account',
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                         color: scheme.onSurfaceVariant,
@@ -81,24 +81,24 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       controller: _emailCtrl,
                       keyboardType: TextInputType.emailAddress,
                       decoration: const InputDecoration(
-                        labelText: '이메일',
+                        labelText: 'Email',
                         border: OutlineInputBorder(),
                         prefixIcon: Icon(Icons.email_outlined),
                       ),
                       validator: (v) =>
-                          v == null || !v.contains('@') ? '올바른 이메일을 입력하세요' : null,
+                          v == null || !v.contains('@') ? 'Enter a valid email' : null,
                     ),
                     const SizedBox(height: 16),
                     TextFormField(
                       controller: _passwordCtrl,
                       obscureText: true,
                       decoration: const InputDecoration(
-                        labelText: '비밀번호',
+                        labelText: 'Password',
                         border: OutlineInputBorder(),
                         prefixIcon: Icon(Icons.lock_outlined),
                       ),
                       validator: (v) =>
-                          v == null || v.length < 6 ? '6자 이상 입력하세요' : null,
+                          v == null || v.length < 6 ? 'At least 6 characters' : null,
                     ),
                     if (_error != null) ...[
                       const SizedBox(height: 12),
@@ -117,13 +117,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               width: 20,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
-                          : Text(_isLogin ? '로그인' : '가입하기'),
+                          : Text(_isLogin ? 'Sign In' : 'Sign Up'),
                     ),
                     const SizedBox(height: 12),
                     TextButton(
                       onPressed: () => setState(() => _isLogin = !_isLogin),
                       child: Text(
-                        _isLogin ? '계정이 없나요? 가입하기' : '이미 계정이 있나요? 로그인',
+                        _isLogin ? "Don't have an account? Sign Up" : 'Already have an account? Sign In',
                       ),
                     ),
                   ],

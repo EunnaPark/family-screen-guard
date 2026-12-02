@@ -48,21 +48,21 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         actions: [
           IconButton(
             icon: const Icon(Icons.logout_rounded),
-            tooltip: '로그아웃',
+            tooltip: 'Sign Out',
             onPressed: () => ref.read(authServiceProvider).signOut(),
           ),
         ],
       ),
       body: devicesAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('오류: $e')),
+        error: (e, _) => Center(child: Text('Error: $e')),
         data: (devices) => devices.isEmpty
             ? _EmptyState(onAdd: () => _showAddDeviceDialog(context))
             : ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
                   Text(
-                    '기기 목록',
+                    'Devices',
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
                           fontWeight: FontWeight.bold,
                         ),
@@ -85,7 +85,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           ? FloatingActionButton.extended(
               onPressed: () => _showAddDeviceDialog(context),
               icon: const Icon(Icons.add),
-              label: const Text('기기 추가'),
+              label: const Text('Add Device'),
             )
           : null,
     );
@@ -105,12 +105,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     showDialog(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Text('아이 기기 등록 코드'),
+        title: const Text('Child Device Pairing Code'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              '아이 기기에서 Family Screen Guard 앱을 열고\n아래 코드를 입력해주세요.',
+              'Open Family Screen Guard on the child\'s device and enter the code below.',
               style: const TextStyle(fontSize: 13),
             ),
             const SizedBox(height: 16),
@@ -130,7 +130,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             ),
             const SizedBox(height: 8),
             Text(
-              '기기: ${device.name}',
+              'Device: ${device.name}',
               style: const TextStyle(fontSize: 12),
             ),
           ],
@@ -138,18 +138,18 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         actions: [
           TextButton.icon(
             icon: const Icon(Icons.copy, size: 16),
-            label: const Text('복사'),
+            label: const Text('Copy'),
             onPressed: () {
               Clipboard.setData(ClipboardData(text: code));
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('클립보드에 복사됐어요')),
+                const SnackBar(content: Text('Copied to clipboard')),
               );
               Navigator.pop(context);
             },
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('닫기'),
+            child: const Text('Close'),
           ),
         ],
       ),
@@ -200,12 +200,12 @@ class _EmptyState extends StatelessWidget {
             Icon(Icons.devices_rounded, size: 72, color: scheme.outlineVariant),
             const SizedBox(height: 16),
             const Text(
-              '등록된 기기가 없어요',
+              'No devices registered',
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 8),
             Text(
-              '딸의 기기를 추가해서\n사용량을 관리해보세요',
+              'Add your child\'s device\nto monitor their usage',
               textAlign: TextAlign.center,
               style: TextStyle(color: scheme.onSurfaceVariant),
             ),
@@ -213,7 +213,7 @@ class _EmptyState extends StatelessWidget {
             FilledButton.icon(
               onPressed: onAdd,
               icon: const Icon(Icons.add),
-              label: const Text('기기 추가'),
+              label: const Text('Add Device'),
             ),
           ],
         ),
@@ -266,15 +266,15 @@ class _AddDeviceDialogState extends ConsumerState<_AddDeviceDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('기기 추가'),
+      title: const Text('Add Device'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           TextField(
             controller: _nameCtrl,
             decoration: const InputDecoration(
-              labelText: '기기 이름',
-              hintText: '예) 딸 갤럭시, 딸 iPad',
+              labelText: 'Device Name',
+              hintText: "e.g. Kid's Galaxy, Kid's iPad",
               border: OutlineInputBorder(),
             ),
           ),
@@ -300,7 +300,7 @@ class _AddDeviceDialogState extends ConsumerState<_AddDeviceDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('취소'),
+          child: const Text('Cancel'),
         ),
         FilledButton(
           onPressed: _loading ? null : _add,
@@ -309,7 +309,7 @@ class _AddDeviceDialogState extends ConsumerState<_AddDeviceDialog> {
                   width: 16, height: 16,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : const Text('추가'),
+              : const Text('Add'),
         ),
       ],
     );
