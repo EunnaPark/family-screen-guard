@@ -241,9 +241,11 @@ class _AddDeviceDialogState extends ConsumerState<_AddDeviceDialog> {
     super.dispose();
   }
 
+  String? _error;
+
   Future<void> _add() async {
     if (_nameCtrl.text.trim().isEmpty) return;
-    setState(() => _loading = true);
+    setState(() { _loading = true; _error = null; });
 
     try {
       final service = ref.read(firestoreServiceProvider);
@@ -258,6 +260,8 @@ class _AddDeviceDialogState extends ConsumerState<_AddDeviceDialog> {
         ),
       );
       if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Failed: $e');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -278,6 +282,10 @@ class _AddDeviceDialogState extends ConsumerState<_AddDeviceDialog> {
               border: OutlineInputBorder(),
             ),
           ),
+          if (_error != null) ...[
+            const SizedBox(height: 8),
+            Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12)),
+          ],
           const SizedBox(height: 16),
           SegmentedButton<String>(
             segments: const [
