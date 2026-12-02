@@ -26,9 +26,10 @@ jobs:
         run: flutter build apk --debug
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: apk-${{ github.run_number }}
-          name: Family Screen Guard APK (Build ${{ github.run_number }})
-          files: build/app/outputs/flutter-apk/app-debug.apk
-          body: "최신 APK 빌드입니다. 아래 파일을 다운로드해서 설치하세요."
+        run: |
+          gh release create apk-${{ github.run_number }} \
+            build/app/outputs/flutter-apk/app-debug.apk \
+            --title "Family Screen Guard APK (Build ${{ github.run_number }})" \
+            --notes "Latest APK build. Download the file below and install on the child device."
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
