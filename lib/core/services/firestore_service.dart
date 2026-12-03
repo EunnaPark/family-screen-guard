@@ -54,8 +54,23 @@ class FirestoreService {
   Future<void> addDevice(Device device) =>
       _devicesCol.doc(device.id).set(device.toMap());
 
-  Future<void> deleteDevice(String deviceId) =>
-      _devicesCol.doc(deviceId).delete();
+  /// Firestore doesn't cascade deletes, so subcollections are removed explicitly.
+  Future<void> deleteDevice(String deviceId) async {
+    final device = _devicesCol.doc(deviceId);
+    // Delete the rules first, on their own: the child still has access at this point,
+    // sees the rules disappear and switches its filter off.
+    await device.collection('config').doc('rules').delete();
+
+    final batch = _db.batch();
+    for (final name in const ['config', 'usageStats', 'alerts']) {
+      final docs = await device.collection(name).get();
+      for (final doc in docs.docs) {
+        batch.delete(doc.reference);
+      }
+    }
+    batch.delete(device);
+    await batch.commit();
+  }
 
   // ── Rules ─────────────────────────────────────────────────
 

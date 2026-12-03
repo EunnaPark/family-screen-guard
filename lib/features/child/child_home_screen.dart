@@ -1,14 +1,29 @@
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../core/models/notification_settings.dart';
+import '../../core/services/auth_service.dart';
+import '../../core/services/child_session.dart';
 import '../../core/services/device_identity_service.dart';
 import '../../core/services/firestore_service.dart';
 import '../../core/services/notification_service.dart';
 import '../../core/services/rules_sync_service.dart';
 import '../../core/services/usage_service.dart';
 import '../../core/services/vpn_service.dart';
+
+// The child isn't the parent account, so it reads the parent's settings doc by path.
+// Watches auth so it re-subscribes once the anonymous sign-in completes.
+final _childNotificationSettingsProvider =
+    StreamProvider.autoDispose.family<NotificationSettings, String>((ref, path) {
+  ref.watch(authStateProvider);
+  return FirebaseFirestore.instance.doc(path).snapshots().map((s) =>
+      s.exists ? NotificationSettings.fromFirestore(s) : NotificationSettings.defaults());
+});
 
 class ChildHomeScreen extends ConsumerStatefulWidget {
   const ChildHomeScreen({super.key});
@@ -32,8 +47,10 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
     // Re-check after returning from the usage access settings screen.
-    if (state == AppLifecycleState.resumed) _reportUsage();
+    _reportUsage();
+    ref.read(rulesSyncServiceProvider).onResumed();
   }
 
   Future<void> _reportUsage() async {
@@ -56,6 +73,18 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
     _usageTimer = Timer.periodic(const Duration(minutes: 5), (_) => _reportUsage());
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final identity = ref.read(deviceIdentityServiceProvider);
+      // Phones paired before anonymous sign-in existed claim their device on first run.
+      if (FirebaseAuth.instance.currentUser == null &&
+          identity.parentUid != null &&
+          identity.deviceId != null) {
+        try {
+          await claimChildDevice(
+              parentUid: identity.parentUid!, deviceId: identity.deviceId!);
+        } catch (e) {
+          debugPrint('[Child] claim failed: $e');
+        }
+      }
+      if (!mounted) return;
       _reportUsage();
       // 규칙 실시간 구독 시작
       ref.read(rulesSyncServiceProvider).start(identity);
@@ -80,7 +109,8 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
     final scheme = Theme.of(context).colorScheme;
     final extensionAllowed = rules == null ||
         ref
-                .watch(notificationSettingsProvider(identity.deviceId ?? ''))
+                .watch(_childNotificationSettingsProvider(
+                    'users/${identity.parentUid}/devices/${identity.deviceId}/config/notificationSettings'))
                 .valueOrNull
                 ?.extensionRequest !=
             false;
@@ -96,7 +126,7 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
           IconButton(
             icon: const Icon(Icons.logout_rounded),
             tooltip: 'Unregister Device',
-            onPressed: () => _confirmUnregister(context, identity),
+            onPressed: () => _confirmUnregister(identity),
           ),
         ],
       ),
@@ -228,7 +258,7 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
     }
   }
 
-  Future<void> _confirmUnregister(BuildContext context, DeviceIdentityService identity) async {
+  Future<void> _confirmUnregister(DeviceIdentityService identity) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
@@ -240,9 +270,17 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
         ],
       ),
     );
-    if (confirmed == true) {
-      await identity.clearChildDevice();
+    if (confirmed != true) return;
+    _usageTimer?.cancel();
+    ref.read(rulesSyncServiceProvider).stop();
+    try {
+      await ref.read(vpnServiceProvider).stopVpn();
+    } catch (e) {
+      debugPrint('[Child] stopVpn failed: $e');
     }
+    await identity.clearChildDevice();
+    await FirebaseAuth.instance.signOut();
+    if (mounted) context.go('/login');
   }
 
   void _showDeviceInfo(BuildContext context, DeviceIdentityService identity) {

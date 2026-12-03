@@ -28,7 +28,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (loc == '/child/setup') return null;
 
       // 일반 인증 흐름
-      final isLoggedIn = authState.valueOrNull != null;
+      // The child phone's anonymous session is not a parent login.
+      final user = authState.valueOrNull;
+      final isLoggedIn = user != null && !user.isAnonymous;
       if (!isLoggedIn && loc != '/login') return '/login';
       if (isLoggedIn && loc == '/login') return '/dashboard';
       return null;

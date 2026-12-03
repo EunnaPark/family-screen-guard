@@ -16,7 +16,6 @@ class MainActivity : FlutterActivity() {
     }
 
     private var pendingResult: MethodChannel.Result? = null
-    private var pendingBlocklist: List<String> = emptyList()
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -25,9 +24,9 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "startVpn" -> {
-                        val bl = call.argument<List<String>>("blocklist") ?: emptyList()
-                        applyBedtime(call)
-                        pendingBlocklist = bl
+                        saveFilterConfig(call)
+                        // Answer an older request instead of leaving its Dart future hanging.
+                        pendingResult?.error("SUPERSEDED", "Replaced by a newer request", null)
                         pendingResult = result
                         requestVpnPermission()
                     }
@@ -38,9 +37,7 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     }
                     "updateBlocklist" -> {
-                        val bl = call.argument<List<String>>("blocklist") ?: emptyList()
-                        DnsVpnService.blocklist = bl.toSet()
-                        applyBedtime(call)
+                        saveFilterConfig(call)
                         result.success(true)
                     }
                     "isRunning" -> result.success(DnsVpnService.isRunning)
@@ -68,9 +65,13 @@ class MainActivity : FlutterActivity() {
             }
     }
 
-    private fun applyBedtime(call: io.flutter.plugin.common.MethodCall) {
-        DnsVpnService.bedtimeStartMin = call.argument<Int>("bedtimeStart") ?: -1
-        DnsVpnService.bedtimeEndMin = call.argument<Int>("bedtimeEnd") ?: -1
+    private fun saveFilterConfig(call: io.flutter.plugin.common.MethodCall) {
+        DnsVpnService.saveConfig(
+            this,
+            call.argument<List<String>>("blocklist") ?: emptyList(),
+            call.argument<Int>("bedtimeStart") ?: -1,
+            call.argument<Int>("bedtimeEnd") ?: -1,
+        )
     }
 
     private fun requestVpnPermission() {
@@ -96,7 +97,6 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun launchVpnService() {
-        DnsVpnService.blocklist = pendingBlocklist.toSet()
         startService(Intent(this, DnsVpnService::class.java))
         pendingResult?.success(true)
         pendingResult = null

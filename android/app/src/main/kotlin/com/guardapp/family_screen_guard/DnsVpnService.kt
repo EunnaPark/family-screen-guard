@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
@@ -38,6 +39,28 @@ class DnsVpnService : VpnService() {
         @Volatile var bedtimeStartMin = -1
         @Volatile var bedtimeEndMin = -1
 
+        private const val PREFS = "dns_filter"
+
+        // Persisted so a service restarted by Android (START_STICKY) keeps enforcing the
+        // last rules even if the Flutter side never runs again.
+        fun saveConfig(context: Context, list: List<String>, start: Int, end: Int) {
+            blocklist = list.toSet()
+            bedtimeStartMin = start
+            bedtimeEndMin = end
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putStringSet("blocklist", list.toSet())
+                .putInt("bedtimeStart", start)
+                .putInt("bedtimeEnd", end)
+                .apply()
+        }
+
+        private fun loadConfig(context: Context) {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            blocklist = prefs.getStringSet("blocklist", emptySet())?.toSet() ?: emptySet()
+            bedtimeStartMin = prefs.getInt("bedtimeStart", -1)
+            bedtimeEndMin = prefs.getInt("bedtimeEnd", -1)
+        }
+
         fun inBedtime(): Boolean {
             val start = bedtimeStartMin
             val end = bedtimeEndMin
@@ -58,6 +81,7 @@ class DnsVpnService : VpnService() {
     }
 
     private fun startVpn() {
+        loadConfig(this)
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, buildNotification())
 

@@ -135,7 +135,6 @@ class NotificationService {
         .doc(deviceId)
         .collection('alerts')
         .where('read', isEqualTo: false)
-        .orderBy('createdAt', descending: true)
         .limit(5);
 
     _alertSub = col.snapshots().listen((snap) async {
@@ -147,10 +146,11 @@ class NotificationService {
           body: d['body'] as String? ?? '',
           id: change.doc.id.hashCode,
         );
-        // 읽음 처리
-        change.doc.reference.update({'read': true});
+        await change.doc.reference
+            .update({'read': true})
+            .catchError((Object e) => debugPrint('[Notif] mark read failed: $e'));
       }
-    });
+    }, onError: (Object e) => debugPrint('[Notif] listener error: $e'));
   }
 
   // ── 부모 기기: 연장 요청 구독 ──────────────────────────────────
@@ -168,7 +168,6 @@ class NotificationService {
         .doc(parentUid)
         .collection('extensionRequests')
         .where('read', isEqualTo: false)
-        .orderBy('createdAt', descending: true)
         .limit(10);
 
     _requestSub = col.snapshots().listen((snap) async {
@@ -180,9 +179,11 @@ class NotificationService {
           body: '${d['deviceName'] ?? '기기'}에서 시간 연장을 요청했어요',
           id: change.doc.id.hashCode,
         );
-        change.doc.reference.update({'read': true});
+        await change.doc.reference
+            .update({'read': true})
+            .catchError((Object e) => debugPrint('[Notif] mark read failed: $e'));
       }
-    });
+    }, onError: (Object e) => debugPrint('[Notif] listener error: $e'));
   }
 
   void stopListening() {

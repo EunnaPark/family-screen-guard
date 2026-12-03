@@ -2,44 +2,53 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    function isParent(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    // The child phone signs in anonymously and records its uid on its device doc when pairing.
+    function isChild(userId, deviceId) {
+      return request.auth != null &&
+        get(/databases/$(database)/documents/users/$(userId)/devices/$(deviceId)).data.get('childUid', null)
+          == request.auth.uid;
+    }
+
     match /users/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read, write: if isParent(userId);
 
       match /devices/{deviceId} {
-        // 부모: 기기 문서 읽기/쓰기
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+        allow read, write: if isParent(userId);
+        // Pairing: whoever holds the pairing code may (re)claim the device, e.g. after a
+        // reinstall. Afterwards the child may only refresh its FCM token.
+        allow update: if request.auth != null
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['childUid', 'fcmToken'])
+          && request.resource.data.childUid == request.auth.uid;
 
         match /config/{doc} {
-          // 부모: 설정 읽기/쓰기
-          allow read, write: if request.auth != null && request.auth.uid == userId;
-          // 아이 기기: 설정 읽기 (rules, notificationSettings)
-          allow read: if request.auth == null;
+          allow read: if isParent(userId) || isChild(userId, deviceId);
+          allow write: if isParent(userId);
         }
 
         match /usageStats/{doc} {
-          // 부모: 사용량 읽기
-          allow read: if request.auth != null && request.auth.uid == userId;
-          // 아이 기기: 사용량 쓰기
-          allow write: if true;
+          allow read, delete: if isParent(userId);
+          allow create, update: if isChild(userId, deviceId);
         }
 
         match /alerts/{doc} {
-          // 아이 기기: 알림 읽기
-          allow read: if true;
-          // 부모: 알림 쓰기
-          allow write: if request.auth != null && request.auth.uid == userId;
+          allow read: if isParent(userId) || isChild(userId, deviceId);
+          allow create, delete: if isParent(userId);
+          allow update: if isParent(userId)
+            || (isChild(userId, deviceId)
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']));
         }
       }
 
       match /extensionRequests/{doc} {
-        // 부모: 연장 요청 읽기
-        allow read: if request.auth != null && request.auth.uid == userId;
-        // 아이 기기: 연장 요청 쓰기
-        allow write: if true;
+        allow read, update, delete: if isParent(userId);
+        allow create: if isChild(userId, request.resource.data.deviceId);
       }
     }
 
-    // 나머지 모두 차단
     match /{document=**} {
       allow read, write: if false;
     }

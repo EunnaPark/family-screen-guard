@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/device_rules.dart';
@@ -31,6 +32,8 @@ class RulesSyncService {
   StreamSubscription<DocumentSnapshot>? _rulesSub;
   StreamSubscription<DocumentSnapshot>? _notifSub;
   Timer? _clock;
+  Future<void> _applyQueue = Future.value();
+  bool _startDeclined = false;
 
   DeviceRules? _lastRules;
   DeviceRules? get currentRules => _lastRules;
@@ -92,7 +95,23 @@ class RulesSyncService {
     });
   }
 
-  Future<void> _apply(DeviceRules rules) async {
+  /// Call when the child app comes back to the foreground: retries starting the
+  /// filter if the VPN prompt was declined or couldn't be shown in the background.
+  void onResumed() {
+    _startDeclined = false;
+    final rules = _lastRules;
+    if (rules != null) _apply(rules);
+  }
+
+  // Serialised so the rules listener and the clock can't start the VPN twice at once.
+  Future<void> _apply(DeviceRules rules) {
+    _applyQueue = _applyQueue
+        .then((_) => _applyNow(rules))
+        .catchError((Object e) => debugPrint('[RulesSync] apply error: $e'));
+    return _applyQueue;
+  }
+
+  Future<void> _applyNow(DeviceRules rules) async {
     // The filter enforces the bedtime window itself (blocking every lookup inside it),
     // so it keeps running whenever bedtime is configured.
     final bedStart = rules.bedtime.enabled ? _toMinutes(rules.bedtime.start) : -1;
@@ -104,8 +123,16 @@ class RulesSyncService {
     try {
       final isRunning = await vpnService.isRunning();
       if (shouldRun && !isRunning) {
-        await vpnService.startVpn(blocklist,
-            bedtimeStart: bedStart, bedtimeEnd: bedEnd);
+        // The consent dialog can only be shown while the app is on screen, and
+        // re-asking every minute after a decline would nag the child endlessly.
+        final inForeground =
+            WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+        if (inForeground && !_startDeclined) {
+          final started = await vpnService
+              .startVpn(blocklist, bedtimeStart: bedStart, bedtimeEnd: bedEnd)
+              .timeout(const Duration(minutes: 2), onTimeout: () => false);
+          if (!started) _startDeclined = true;
+        }
       } else if (shouldRun && isRunning) {
         await vpnService.updateBlocklist(blocklist,
             bedtimeStart: bedStart, bedtimeEnd: bedEnd);

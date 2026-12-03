@@ -1,7 +1,9 @@
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/services/child_session.dart';
 import '../../core/services/device_identity_service.dart';
 
 class ChildSetupScreen extends ConsumerStatefulWidget {
@@ -37,12 +39,21 @@ class _ChildSetupScreenState extends ConsumerState<ChildSetupScreen> {
     setState(() { _loading = true; _error = null; });
 
     try {
+      await claimChildDevice(parentUid: parentUid, deviceId: deviceId);
       final identity = ref.read(deviceIdentityServiceProvider);
       await identity.registerAsChildDevice(
         deviceId: deviceId,
         parentUid: parentUid,
       );
       if (mounted) context.go('/child/home');
+    } on FirebaseException catch (e) {
+      // A missing device fails the rules check, so not-found shows up as permission-denied.
+      setState(() {
+        _error = e.code == 'permission-denied' || e.code == 'not-found'
+            ? 'Pairing code not recognised — copy it again from the parent app'
+            : 'Registration failed: ${e.message}';
+        _loading = false;
+      });
     } catch (e) {
       setState(() {
         _error = 'Registration failed: $e';
