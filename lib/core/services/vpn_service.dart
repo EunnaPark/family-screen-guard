@@ -57,6 +57,8 @@ class VpnService {
       'bedtimeStart': bedtimeStart,
       'bedtimeEnd': bedtimeEnd,
     });
+    // On protected phones the VPN never stops, so turning the filter back on lands here.
+    _runningController.add(true);
   }
 
   Future<bool> isRunning() async {

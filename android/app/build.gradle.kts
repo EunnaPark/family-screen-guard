@@ -43,6 +43,13 @@ android {
     }
 
     buildTypes {
+        // CI signs debug builds with the fixed key too: a device-owner app can't be
+        // uninstalled, so every update must carry the same signature to install over it.
+        debug {
+            if (keystorePropertiesFile.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
         release {
             signingConfig = if (keystorePropertiesFile.exists()) {
                 signingConfigs.getByName("release")

@@ -51,8 +51,14 @@ class FirestoreService {
       .snapshots()
       .map((s) => s.docs.map(Device.fromFirestore).toList());
 
-  Future<void> addDevice(Device device) =>
-      _devicesCol.doc(device.id).set(device.toMap());
+  /// Creates the rules doc too: on the child, a missing rules doc means "device deleted".
+  Future<void> addDevice(Device device) {
+    final ref = _devicesCol.doc(device.id);
+    return (_db.batch()
+          ..set(ref, device.toMap())
+          ..set(ref.collection('config').doc('rules'), DeviceRules.empty().toMap()))
+        .commit();
+  }
 
   /// Firestore doesn't cascade deletes, so subcollections are removed explicitly.
   Future<void> deleteDevice(String deviceId) async {
@@ -90,6 +96,12 @@ class FirestoreService {
   Future<void> setFilterEnabled(String deviceId, bool enabled) =>
       _devicesCol.doc(deviceId).collection('config').doc('rules').set(
         {'filterEnabled': enabled},
+        SetOptions(merge: true),
+      );
+
+  Future<void> setUninstallProtection(String deviceId, bool enabled) =>
+      _devicesCol.doc(deviceId).collection('config').doc('rules').set(
+        {'uninstallProtection': enabled},
         SetOptions(merge: true),
       );
 

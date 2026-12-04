@@ -43,6 +43,19 @@
             </intent-filter>
         </service>
 
+        <!-- Uninstall protection (device-owner mode, set up once with adb) -->
+        <receiver
+            android:name=".GuardAdminReceiver"
+            android:permission="android.permission.BIND_DEVICE_ADMIN"
+            android:exported="true">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/device_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
+
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />

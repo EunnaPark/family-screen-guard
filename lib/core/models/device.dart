@@ -7,6 +7,8 @@ class Device {
   final String? fcmToken;
   final bool isActive;
   final DateTime linkedAt;
+  /// Reported by the child phone: true while uninstall protection is in force.
+  final bool protectionActive;
 
   const Device({
     required this.id,
@@ -15,6 +17,7 @@ class Device {
     this.fcmToken,
     required this.isActive,
     required this.linkedAt,
+    this.protectionActive = false,
   });
 
   factory Device.fromFirestore(DocumentSnapshot doc) {
@@ -26,6 +29,7 @@ class Device {
       fcmToken: d['fcmToken'] as String?,
       isActive: d['isActive'] as bool? ?? true,
       linkedAt: (d['linkedAt'] as Timestamp).toDate(),
+      protectionActive: d['protectionActive'] as bool? ?? false,
     );
   }
 

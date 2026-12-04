@@ -12,6 +12,7 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "com.guardapp.family_screen_guard/vpn"
         private const val USAGE_CHANNEL = "com.guardapp.family_screen_guard/usage"
+        private const val GUARD_CHANNEL = "com.guardapp.family_screen_guard/guard"
         private const val VPN_REQUEST_CODE = 100
     }
 
@@ -31,6 +32,13 @@ class MainActivity : FlutterActivity() {
                         requestVpnPermission()
                     }
                     "stopVpn" -> {
+                        // Protected phones keep the VPN up with no rules (always-on VPN
+                        // would restart it anyway).
+                        if (DeviceGuard.isDeviceOwner(this)) {
+                            DnsVpnService.saveConfig(this, emptyList(), -1, -1)
+                            result.success(true)
+                            return@setMethodCallHandler
+                        }
                         startService(
                             Intent(this, DnsVpnService::class.java).apply { action = "STOP" }
                         )
@@ -42,6 +50,23 @@ class MainActivity : FlutterActivity() {
                     }
                     "isRunning" -> result.success(DnsVpnService.isRunning)
                     else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, GUARD_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                try {
+                    when (call.method) {
+                        "isDeviceOwner" -> result.success(DeviceGuard.isDeviceOwner(this))
+                        "applyProtection" -> result.success(DeviceGuard.applyProtection(this))
+                        "releaseProtection" -> {
+                            DeviceGuard.releaseProtection(this)
+                            result.success(true)
+                        }
+                        else -> result.notImplemented()
+                    }
+                } catch (e: Exception) {
+                    result.error("GUARD_ERROR", e.message, null)
                 }
             }
 

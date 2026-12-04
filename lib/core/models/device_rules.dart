@@ -29,6 +29,8 @@ class BedtimeSchedule {
 
 class DeviceRules {
   final bool filterEnabled;
+  /// Parent's switch. Only takes effect on phones set up in device-owner mode.
+  final bool uninstallProtection;
   final List<String> blockedDomains;
   final List<String> blockedApps;
   final Map<String, int> dailyLimits; // appId → minutes
@@ -36,6 +38,7 @@ class DeviceRules {
 
   const DeviceRules({
     this.filterEnabled = false,
+    this.uninstallProtection = true,
     required this.blockedDomains,
     required this.blockedApps,
     required this.dailyLimits,
@@ -51,6 +54,7 @@ class DeviceRules {
 
   factory DeviceRules.fromMap(Map<String, dynamic> d) => DeviceRules(
         filterEnabled: d['filterEnabled'] as bool? ?? false,
+        uninstallProtection: d['uninstallProtection'] as bool? ?? true,
         blockedDomains: List<String>.from(d['blockedDomains'] ?? []),
         blockedApps: List<String>.from(d['blockedApps'] ?? []),
         dailyLimits: Map<String, int>.from(d['dailyLimits'] ?? {}),
@@ -65,6 +69,7 @@ class DeviceRules {
 
   Map<String, dynamic> toMap() => {
         'filterEnabled': filterEnabled,
+        'uninstallProtection': uninstallProtection,
         'blockedDomains': blockedDomains,
         'blockedApps': blockedApps,
         'dailyLimits': dailyLimits,

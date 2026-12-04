@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/device_rules.dart';
 import '../models/notification_settings.dart';
+import 'device_guard_service.dart';
 import 'device_identity_service.dart';
 import 'notification_service.dart';
 import 'vpn_service.dart';
@@ -15,6 +16,7 @@ final rulesSyncServiceProvider = Provider<RulesSyncService>((ref) {
   final sync = RulesSyncService(
     vpnService: ref.watch(vpnServiceProvider),
     notificationService: ref.watch(notificationServiceProvider),
+    guard: ref.watch(deviceGuardServiceProvider),
   );
   ref.onDispose(sync.stop);
   return sync;
@@ -25,10 +27,14 @@ class RulesSyncService {
   RulesSyncService({
     required this.vpnService,
     required this.notificationService,
+    required this.guard,
   });
 
   final VpnService vpnService;
   final NotificationService notificationService;
+  final DeviceGuardService guard;
+  DocumentReference? _deviceRef;
+  bool? _reportedProtection;
   StreamSubscription<DocumentSnapshot>? _rulesSub;
   StreamSubscription<DocumentSnapshot>? _notifSub;
   Timer? _clock;
@@ -53,10 +59,17 @@ class RulesSyncService {
         .collection('devices')
         .doc(deviceId);
 
+    _deviceRef = base;
+
     // 규칙 구독
     _rulesSub?.cancel();
     _rulesSub = base.collection('config').doc('rules').snapshots().listen(
       (snap) async {
+        // The parent deleted this device (the rules doc is created with the device and
+        // only the parent can delete it). Don't leave the phone locked to a dead account.
+        if (!snap.exists && !snap.metadata.isFromCache) {
+          await _releaseProtection();
+        }
         final rules = snap.exists
             ? DeviceRules.fromFirestore(snap)
             : DeviceRules.empty();
@@ -65,7 +78,14 @@ class RulesSyncService {
             '${rules.blockedDomains.length} domains blocked');
         await _apply(rules);
       },
-      onError: (e) => debugPrint('[RulesSync] Error: $e'),
+      onError: (Object e) async {
+        debugPrint('[RulesSync] Error: $e');
+        // Same as above when the phone was offline during the delete: the device doc is
+        // gone, so the child no longer has read access.
+        if (e is FirebaseException && e.code == 'permission-denied') {
+          await _releaseProtection();
+        }
+      },
     );
 
     // Bedtime starts/ends by the clock, not by a rules change.
@@ -144,6 +164,42 @@ class RulesSyncService {
     }
 
     await _checkBedtime(rules);
+    await _syncProtection(rules);
+  }
+
+  Future<void> _syncProtection(DeviceRules rules) async {
+    try {
+      if (!await guard.isDeviceOwner()) {
+        await _reportProtection(false);
+      } else if (rules.uninstallProtection) {
+        await _reportProtection(await guard.applyProtection());
+      } else {
+        await guard.releaseProtection();
+        await _reportProtection(false);
+      }
+    } catch (e) {
+      debugPrint('[RulesSync] protection error: $e');
+    }
+  }
+
+  Future<void> _releaseProtection() async {
+    try {
+      await guard.releaseProtection();
+    } catch (e) {
+      debugPrint('[RulesSync] release error: $e');
+    }
+  }
+
+  /// Lets the parent dashboard show whether protection is really on. Written only on change.
+  Future<void> _reportProtection(bool active) async {
+    final ref = _deviceRef;
+    if (ref == null || _reportedProtection == active) return;
+    try {
+      await ref.update({'protectionActive': active});
+      _reportedProtection = active;
+    } catch (e) {
+      debugPrint('[RulesSync] protection report failed: $e');
+    }
   }
 
   void stop() {

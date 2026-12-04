@@ -34,7 +34,10 @@ class DeviceScreen extends ConsumerWidget {
                   context: context,
                   builder: (_) => AlertDialog(
                     title: const Text('Delete Device?'),
-                    content: Text('Remove "${device.name}" from your account?'),
+                    content: Text(device.protectionActive
+                        ? 'Remove "${device.name}" from your account? Uninstall protection on '
+                            'the phone is lifted the next time it goes online.'
+                        : 'Remove "${device.name}" from your account?'),
                     actions: [
                       TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
                       FilledButton(
@@ -88,6 +91,8 @@ class _BlocklistTab extends ConsumerWidget {
       data: (rules) => Column(
         children: [
           _VpnToggle(deviceId: deviceId, rules: rules),
+          const Divider(height: 1),
+          _ProtectionToggle(deviceId: deviceId, rules: rules),
           const Divider(height: 1),
           Expanded(
             child: rules.blockedDomains.isEmpty
@@ -196,6 +201,93 @@ class _VpnToggle extends ConsumerWidget {
                 await ref
                     .read(firestoreServiceProvider)
                     .setFilterEnabled(deviceId, on);
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Failed: $e')),
+                  );
+                }
+              }
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ProtectionToggle extends ConsumerWidget {
+  const _ProtectionToggle({required this.deviceId, required this.rules});
+
+  final String deviceId;
+  final DeviceRules rules;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
+    final device = ref
+        .watch(devicesProvider)
+        .valueOrNull
+        ?.where((d) => d.id == deviceId)
+        .firstOrNull;
+    final active = device?.protectionActive ?? false;
+    final String status;
+    if (active) {
+      status = "The child can't uninstall the app or turn the filter off";
+    } else if (rules.uninstallProtection) {
+      status = 'Not set up on the phone yet — needs the one-time computer setup (see README)';
+    } else {
+      status = 'Off — the app can be uninstalled';
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Row(
+        children: [
+          Icon(
+            active ? Icons.lock_rounded : Icons.lock_open_rounded,
+            color: active ? scheme.primary : scheme.onSurfaceVariant,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Uninstall Protection',
+                    style: TextStyle(fontWeight: FontWeight.w600)),
+                Text(status,
+                    style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+              ],
+            ),
+          ),
+          Switch(
+            value: rules.uninstallProtection,
+            onChanged: (on) async {
+              if (!on && active) {
+                final confirmed = await showDialog<bool>(
+                  context: context,
+                  builder: (_) => AlertDialog(
+                    title: const Text('Turn off uninstall protection?'),
+                    content: const Text(
+                        'The app on the child\'s phone leaves device-owner mode and can be '
+                        'uninstalled. Turning protection back on later needs the computer '
+                        'setup again.'),
+                    actions: [
+                      TextButton(
+                          onPressed: () => Navigator.pop(context, false),
+                          child: const Text('Cancel')),
+                      FilledButton(
+                          onPressed: () => Navigator.pop(context, true),
+                          child: const Text('Turn off')),
+                    ],
+                  ),
+                );
+                if (confirmed != true) return;
+              }
+              try {
+                await ref
+                    .read(firestoreServiceProvider)
+                    .setUninstallProtection(deviceId, on);
               } catch (e) {
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(

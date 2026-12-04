@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/models/notification_settings.dart';
 import '../../core/services/auth_service.dart';
 import '../../core/services/child_session.dart';
+import '../../core/services/device_guard_service.dart';
 import '../../core/services/device_identity_service.dart';
 import '../../core/services/firestore_service.dart';
 import '../../core/services/notification_service.dart';
@@ -36,6 +37,7 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
     with WidgetsBindingObserver {
   bool _requestSent = false;
   bool _usageAllowed = true;
+  bool _protected = false;
   Timer? _usageTimer;
 
   @override
@@ -50,7 +52,13 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
     if (state != AppLifecycleState.resumed) return;
     // Re-check after returning from the usage access settings screen.
     _reportUsage();
+    _refreshProtected();
     ref.read(rulesSyncServiceProvider).onResumed();
+  }
+
+  Future<void> _refreshProtected() async {
+    final owner = await ref.read(deviceGuardServiceProvider).isDeviceOwner().catchError((_) => false);
+    if (mounted && owner != _protected) setState(() => _protected = owner);
   }
 
   Future<void> _reportUsage() async {
@@ -86,6 +94,7 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
       }
       if (!mounted) return;
       _reportUsage();
+      _refreshProtected();
       // 규칙 실시간 구독 시작
       ref.read(rulesSyncServiceProvider).start(identity);
       // FCM 권한 요청 + 토큰 저장
@@ -197,6 +206,17 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
           ),
           const SizedBox(height: 16),
 
+          if (_protected) ...[
+            Card(
+              child: ListTile(
+                leading: Icon(Icons.lock_rounded, color: scheme.primary),
+                title: const Text('Protected by your parent'),
+                subtitle: const Text("This app can't be removed or switched off on this phone."),
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
+
           // 취침 모드 상태
           if (rules?.bedtime.enabled == true)
             Card(
@@ -259,6 +279,22 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
   }
 
   Future<void> _confirmUnregister(DeviceIdentityService identity) async {
+    await _refreshProtected();
+    if (!mounted) return;
+    if (_protected) {
+      await showDialog<void>(
+        context: context,
+        builder: (_) => AlertDialog(
+          title: const Text('Protected device'),
+          content: const Text(
+              'Ask your parent to turn off Uninstall Protection in their dashboard first.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('OK')),
+          ],
+        ),
+      );
+      return;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(

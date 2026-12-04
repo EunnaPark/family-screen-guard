@@ -73,9 +73,13 @@ class DnsVpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == "STOP") {
+            // While protected the filter stays up (with no rules it lets everything through).
+            if (DeviceGuard.isDeviceOwner(this)) return START_STICKY
             stopVpn()
             return START_NOT_STICKY
         }
+        // Both the app and always-on VPN can start us; never open a second interface.
+        if (running) return START_STICKY
         startVpn()
         return START_STICKY
     }
@@ -317,17 +321,19 @@ class DnsVpnService : VpnService() {
     }
 
     private fun buildNotification(): Notification {
-        val stopIntent = PendingIntent.getService(
-            this, 0,
-            Intent(this, DnsVpnService::class.java).apply { action = "STOP" },
-            PendingIntent.FLAG_IMMUTABLE
-        )
-        return Notification.Builder(this, CHANNEL_ID)
+        val builder = Notification.Builder(this, CHANNEL_ID)
             .setContentTitle("Family Screen Guard")
             .setContentText("DNS filter active")
             .setSmallIcon(android.R.drawable.ic_lock_lock)
-            .addAction(Notification.Action.Builder(null, "Stop", stopIntent).build())
             .setOngoing(true)
-            .build()
+        if (!DeviceGuard.isDeviceOwner(this)) {
+            val stopIntent = PendingIntent.getService(
+                this, 0,
+                Intent(this, DnsVpnService::class.java).apply { action = "STOP" },
+                PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(Notification.Action.Builder(null, "Stop", stopIntent).build())
+        }
+        return builder.build()
     }
 }
