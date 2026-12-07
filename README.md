@@ -27,13 +27,13 @@ Firebase
 ### Parent (Web)
 1. Go to the hosted URL
 2. Sign up / Sign in
-3. Add Device → enter device name → get pairing code
+3. Add Device → enter device name → a pairing QR code appears (reopen it later with the key icon on the device card)
 
 ### Child Device (Android)
 1. Download APK from [GitHub Releases](https://github.com/EunnaPark/family-screen-guard/releases)
 2. Install APK (enable "Install from unknown sources" in settings)
-3. Tap **Register as Child Device**
-4. Enter the pairing code from the parent dashboard
+3. Tap **Register as Child Device** → **Scan QR Code** and point the camera at the parent's screen
+   (or paste the text code shown under the QR)
 
 ### Uninstall Protection (optional, Android device-owner mode)
 

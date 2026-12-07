@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../core/models/device.dart';
 import '../../../core/services/auth_service.dart';
@@ -92,10 +93,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 
   void _showAddDeviceDialog(BuildContext context) {
-    showDialog(
+    showDialog<Device>(
       context: context,
       builder: (_) => _AddDeviceDialog(ref: ref),
-    );
+    ).then((device) {
+      // Go straight to the QR code: pairing is the next thing the parent has to do.
+      if (device != null && mounted) _showPairingCode(this.context, device);
+    });
   }
 
   void _showPairingCode(BuildContext context, Device device) {
@@ -109,11 +113,24 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              'Open Family Screen Guard on the child\'s device and enter the code below.',
-              style: const TextStyle(fontSize: 13),
+            const Text(
+              'On the child\'s phone, open Family Screen Guard, tap '
+              '"Register as Child Device", then "Scan QR Code".',
+              style: TextStyle(fontSize: 13),
             ),
             const SizedBox(height: 16),
+            // White background so the code scans in dark mode too.
+            Container(
+              color: Colors.white,
+              padding: const EdgeInsets.all(12),
+              child: QrImageView(data: code, size: 220),
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              "Can't scan? Copy this code instead:",
+              style: TextStyle(fontSize: 12),
+            ),
+            const SizedBox(height: 4),
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
@@ -246,17 +263,15 @@ class _AddDeviceDialogState extends ConsumerState<_AddDeviceDialog> {
 
     try {
       final service = ref.read(firestoreServiceProvider);
-      final id = DateTime.now().millisecondsSinceEpoch.toString();
-      await service.addDevice(
-        Device(
-          id: id,
-          name: _nameCtrl.text.trim(),
-          platform: _platform,
-          isActive: true,
-          linkedAt: DateTime.now(),
-        ),
+      final device = Device(
+        id: DateTime.now().millisecondsSinceEpoch.toString(),
+        name: _nameCtrl.text.trim(),
+        platform: _platform,
+        isActive: true,
+        linkedAt: DateTime.now(),
       );
-      if (mounted) Navigator.of(context).pop();
+      await service.addDevice(device);
+      if (mounted) Navigator.of(context).pop(device);
     } catch (e) {
       if (mounted) setState(() => _error = 'Failed: $e');
     } finally {
