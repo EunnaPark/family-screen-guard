@@ -188,9 +188,17 @@ class _DeviceCardWithUsage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final usageAsync = ref.watch(todayUsageProvider(device.id));
+    final rules = ref.watch(rulesProvider(device.id)).valueOrNull;
 
     return DeviceCard(
       device: device,
+      warning: rules == null
+          ? null
+          : deviceWarning(
+              device,
+              filterExpected: rules.filterEnabled || rules.bedtime.enabled,
+              protectionWanted: rules.uninstallProtection,
+            ),
       usage: usageAsync.valueOrNull,
       onTap: onTap,
       onShowCode: onShowCode,

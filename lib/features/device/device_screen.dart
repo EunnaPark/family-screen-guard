@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/models/device.dart';
 import '../../core/models/device_rules.dart';
 import '../../core/models/notification_settings.dart';
 import '../../core/services/firestore_service.dart';
@@ -90,6 +91,7 @@ class _BlocklistTab extends ConsumerWidget {
       error: (e, _) => Center(child: Text('$e')),
       data: (rules) => Column(
         children: [
+          _WarningBanner(deviceId: deviceId, rules: rules),
           _VpnToggle(deviceId: deviceId, rules: rules),
           const Divider(height: 1),
           _ProtectionToggle(deviceId: deviceId, rules: rules),
@@ -216,6 +218,44 @@ class _VpnToggle extends ConsumerWidget {
   }
 }
 
+class _WarningBanner extends ConsumerWidget {
+  const _WarningBanner({required this.deviceId, required this.rules});
+
+  final String deviceId;
+  final DeviceRules rules;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final device = ref
+        .watch(devicesProvider)
+        .valueOrNull
+        ?.where((d) => d.id == deviceId)
+        .firstOrNull;
+    if (device == null) return const SizedBox.shrink();
+    final warning = deviceWarning(
+      device,
+      filterExpected: rules.filterEnabled || rules.bedtime.enabled,
+      protectionWanted: rules.uninstallProtection,
+    );
+    if (warning == null) return const SizedBox.shrink();
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      width: double.infinity,
+      color: scheme.errorContainer,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Row(
+        children: [
+          Icon(Icons.warning_amber_rounded, color: scheme.onErrorContainer),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(warning, style: TextStyle(color: scheme.onErrorContainer)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _ProtectionToggle extends ConsumerWidget {
   const _ProtectionToggle({required this.deviceId, required this.rules});
 
@@ -233,9 +273,9 @@ class _ProtectionToggle extends ConsumerWidget {
     final active = device?.protectionActive ?? false;
     final String status;
     if (active) {
-      status = "The child can't uninstall the app or turn the filter off";
+      status = "On — the app can't be uninstalled, and switching protection off alerts you here";
     } else if (rules.uninstallProtection) {
-      status = 'Not set up on the phone yet — needs the one-time computer setup (see README)';
+      status = 'Not on yet — on the child\'s phone, open the app and tap "Turn on protection"';
     } else {
       status = 'Off — the app can be uninstalled';
     }
@@ -269,9 +309,9 @@ class _ProtectionToggle extends ConsumerWidget {
                   builder: (_) => AlertDialog(
                     title: const Text('Turn off uninstall protection?'),
                     content: const Text(
-                        'The app on the child\'s phone leaves device-owner mode and can be '
-                        'uninstalled. Turning protection back on later needs the computer '
-                        'setup again.'),
+                        'The app on the child\'s phone can then be uninstalled. To turn it '
+                        'back on, tap "Turn on protection" on the phone again (or repeat the '
+                        'computer setup if you used it).'),
                     actions: [
                       TextButton(
                           onPressed: () => Navigator.pop(context, false),

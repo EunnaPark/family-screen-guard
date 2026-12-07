@@ -35,24 +35,35 @@ Firebase
 3. Tap **Register as Child Device** → **Scan QR Code** and point the camera at the parent's screen
    (or paste the text code shown under the QR)
 
-### Uninstall Protection (optional, Android device-owner mode)
+### Uninstall Protection
 
-Without this, the child can uninstall the app or switch its VPN off in Settings.
-With it, the app becomes the phone's *device owner* and:
+**Basic (one tap, no computer):** on the child phone, open the app and tap
+**Turn on protection → Activate**. The app becomes a *device admin*:
 
-- the app can't be uninstalled, force-stopped or have its data cleared
-- the DNS filter runs as an **always-on VPN** (starts at boot, can't be turned off in Settings)
-- factory reset from Settings, safe mode, adding users and changing the clock are blocked
+- it can't be uninstalled, force-stopped or have its data cleared
+- to remove it, the child must first switch it off under Settings → Security → Device admin apps.
+  The dashboard then shows *"Uninstall protection was switched off on the phone"*
+- disconnecting the filter's VPN in Settings also shows a warning
+- while the filter or bedtime is on, the phone checks in every 15 minutes; after 2 hours of
+  silence the dashboard warns that the phone is off, offline, or the app was removed
 
-The parent controls it with the **Uninstall Protection** switch on the device's Block tab.
-Turning it off (or deleting the device) makes the app give up device owner so it can be
-uninstalled. **Turning it back on afterwards needs this setup again.**
+Warnings appear on the dashboard device card and the device's Block tab. They aren't pushed
+to the parent's phone; that would need Cloud Functions (Firebase Blaze plan).
 
-One-time setup (needs a computer and a USB cable):
+Tip: for extra safety, turn on **Always-on VPN** for Family Screen Guard in the child's
+Settings → Network → VPN (gear icon). The child can switch it off again, but it keeps the filter
+running after restarts.
 
-1. Install and pair the app on the child phone as above.
+The parent's **Uninstall Protection** switch (device's Block tab) controls it: turning it off,
+or deleting the device, turns the protection off so the app can be uninstalled.
+
+**Advanced (device owner, needs a computer):** additionally locks the VPN on and blocks
+factory reset from Settings, safe mode, extra users and clock changes. It can't be undone from
+Settings at all.
+
+1. Install and pair the app as above.
 2. On the phone: **Settings → Accounts** — remove *every* account (Google, Samsung, …).
-   Android refuses device-owner setup while any account exists. They can be added back in step 6.
+   Android refuses device-owner setup while any account exists. Add them back in step 6.
    Also remove any secondary users / Secure Folder / work profile.
 3. Enable **Developer options** (tap *Build number* 7 times) and turn on **USB debugging**.
 4. On the computer, install [Android Platform Tools](https://developer.android.com/tools/releases/platform-tools),
@@ -60,20 +71,19 @@ One-time setup (needs a computer and a USB cable):
    ```bash
    adb shell dpm set-device-owner com.guardapp.family_screen_guard/.GuardAdminReceiver
    ```
-   It should print `Success: Device owner set to package ...`.
-5. Open the app once. The parent dashboard should show *"The child can't uninstall the app…"*.
+5. Open the app once.
 6. Add the accounts back, then turn **USB debugging** and **Developer options** off.
 
 Updates: install new APKs over the old one (no uninstall). This only works because CI signs
-every build with the same key (see CI/CD). An APK signed with a different key can't be
-installed while protection is on.
+every build with the same key (see CI/CD).
 
 ## Firestore Data Structure
 
 ```
 users/{parentUid}/
   devices/{deviceId}/
-    name, platform, isActive, linkedAt, childUid, fcmToken, protectionActive
+    name, platform, isActive, linkedAt, childUid, fcmToken,
+    protectionActive, lastSeen, tamperedAt, tamperReason   ← written by the child phone
     config/rules                  ← filterEnabled, blockedDomains, bedtime, uninstallProtection
     config/notificationSettings
     usageStats/{yyyy-MM-dd}       ← daily screen time per app

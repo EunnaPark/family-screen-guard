@@ -20,6 +20,7 @@ class DnsVpnService : VpnService() {
     private var vpnInterface: ParcelFileDescriptor? = null
     private var running = false
     private var workerThread: Thread? = null
+    private var heartbeat: java.util.concurrent.ScheduledExecutorService? = null
 
     companion object {
         private const val TAG = "DnsVpnService"
@@ -113,6 +114,14 @@ class DnsVpnService : VpnService() {
         isRunning = true
 
         workerThread = Thread({ runPacketLoop() }, "DnsVpnWorker").also { it.start() }
+
+        // Check-ins let the parent notice if the phone stops reporting (app removed,
+        // filter switched off, phone off).
+        heartbeat = java.util.concurrent.Executors.newSingleThreadScheduledExecutor().also {
+            it.scheduleWithFixedDelay(
+                { DeviceStatus.heartbeat(this) }, 0, 15, java.util.concurrent.TimeUnit.MINUTES
+            )
+        }
         Log.i(TAG, "VPN started, DNS filter active")
     }
 
@@ -295,7 +304,15 @@ class DnsVpnService : VpnService() {
         return sum.inv().toInt() and 0xFFFF
     }
 
+    /** The child disconnected the VPN in Settings (or another VPN app took over). */
+    override fun onRevoke() {
+        Thread { DeviceStatus.report(this, mapOf("tamperReason" to "vpn_off"), tamper = true) }.start()
+        super.onRevoke()
+    }
+
     private fun stopVpn() {
+        heartbeat?.shutdownNow()
+        heartbeat = null
         running = false
         isRunning = false
         workerThread?.interrupt()

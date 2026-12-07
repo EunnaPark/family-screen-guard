@@ -72,4 +72,8 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    // Native auth token for status reports sent while Flutter isn't running.
+    // Same BOM as the FlutterFire plugins.
+    implementation(platform("com.google.firebase:firebase-bom:33.16.0"))
+    implementation("com.google.firebase:firebase-auth")
 }

@@ -20,9 +20,9 @@ service cloud.firestore {
         allow read, write: if isParent(userId);
         // Pairing: whoever holds the pairing code may (re)claim the device, e.g. after a
         // reinstall. Afterwards the child may only refresh its FCM token and report
-        // whether uninstall protection is on.
+        // status: protection on/off, check-in time and tampering.
         allow update: if request.auth != null
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['childUid', 'fcmToken', 'protectionActive'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['childUid', 'fcmToken', 'protectionActive', 'lastSeen', 'tamperedAt', 'tamperReason'])
           && request.resource.data.childUid == request.auth.uid;
 
         match /config/{doc} {

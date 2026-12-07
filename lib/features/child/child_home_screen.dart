@@ -57,8 +57,12 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
   }
 
   Future<void> _refreshProtected() async {
-    final owner = await ref.read(deviceGuardServiceProvider).isDeviceOwner().catchError((_) => false);
-    if (mounted && owner != _protected) setState(() => _protected = owner);
+    final level = await ref
+        .read(deviceGuardServiceProvider)
+        .level()
+        .catchError((_) => ProtectionLevel.none);
+    final protected = level != ProtectionLevel.none;
+    if (mounted && protected != _protected) setState(() => _protected = protected);
   }
 
   Future<void> _reportUsage() async {
@@ -206,6 +210,19 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
           ),
           const SizedBox(height: 16),
 
+          if (!_protected && rules?.uninstallProtection != false) ...[
+            Card(
+              color: scheme.errorContainer,
+              child: ListTile(
+                leading: Icon(Icons.lock_open_rounded, color: scheme.onErrorContainer),
+                title: const Text('Turn on protection'),
+                subtitle: const Text(
+                    'For your parent: tap, then "Activate" so the app can\'t be removed.'),
+                onTap: () => ref.read(deviceGuardServiceProvider).requestAdmin(),
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
           if (_protected) ...[
             Card(
               child: ListTile(

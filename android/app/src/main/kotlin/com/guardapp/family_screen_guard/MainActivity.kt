@@ -58,6 +58,19 @@ class MainActivity : FlutterActivity() {
                 try {
                     when (call.method) {
                         "isDeviceOwner" -> result.success(DeviceGuard.isDeviceOwner(this))
+                        "level" -> result.success(DeviceGuard.level(this))
+                        "requestAdmin" -> {
+                            startActivity(DeviceGuard.adminRequestIntent(this))
+                            result.success(true)
+                        }
+                        "setIdentity" -> {
+                            DeviceStatus.saveIdentity(
+                                this,
+                                call.argument<String>("parentUid")!!,
+                                call.argument<String>("deviceId")!!,
+                            )
+                            result.success(true)
+                        }
                         "applyProtection" -> result.success(DeviceGuard.applyProtection(this))
                         "releaseProtection" -> {
                             DeviceGuard.releaseProtection(this)

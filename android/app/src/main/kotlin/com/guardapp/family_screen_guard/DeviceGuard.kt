@@ -8,11 +8,12 @@ import android.os.UserManager
 import android.util.Log
 
 /**
- * Uninstall protection. Only works once the app is device owner (set up with adb);
- * every call is a no-op otherwise.
+ * Uninstall protection: device admin (one tap) or, if set up with adb, device owner
+ * (which adds always-on VPN and the Settings restrictions below).
  */
 object DeviceGuard {
     private const val TAG = "DeviceGuard"
+    private const val PREFS = "device_guard"
 
     private val RESTRICTIONS = listOf(
         UserManager.DISALLOW_CONFIG_VPN,       // can't switch the filter's VPN off in Settings
@@ -29,6 +30,34 @@ object DeviceGuard {
 
     fun isDeviceOwner(context: Context): Boolean =
         dpm(context)?.isDeviceOwnerApp(context.packageName) == true
+
+    fun isAdminActive(context: Context): Boolean =
+        dpm(context)?.isAdminActive(admin(context)) == true
+
+    /** "owner", "admin" or "none". */
+    fun level(context: Context): String = when {
+        isDeviceOwner(context) -> "owner"
+        isAdminActive(context) -> "admin"
+        else -> "none"
+    }
+
+    /** System dialog that turns on device admin (one tap, no computer needed). */
+    fun adminRequestIntent(context: Context): android.content.Intent =
+        android.content.Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+            .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin(context))
+            .putExtra(
+                DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                "Lets your parent keep Family Screen Guard on this phone. " +
+                    "The app can't be removed while this is on.",
+            )
+
+    /** True once, right after this app switched its own admin off (not tampering). */
+    fun consumeReleasing(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val releasing = prefs.getBoolean("releasing", false)
+        if (releasing) prefs.edit().putBoolean("releasing", false).apply()
+        return releasing
+    }
 
     /** Idempotent: safe to call on every rules update. Returns whether protection is on. */
     fun applyProtection(context: Context): Boolean {
@@ -48,10 +77,17 @@ object DeviceGuard {
         return true
     }
 
-    /** Undoes everything and gives up device owner, so the app can be uninstalled again. */
+    /** Undoes everything and gives up admin / device owner, so the app can be uninstalled. */
     fun releaseProtection(context: Context) {
-        if (!isDeviceOwner(context)) return
         val dpm = dpm(context) ?: return
+        if (!isAdminActive(context)) return
+        // Removing our own admin fires onDisabled; mark it so it isn't reported as tampering.
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean("releasing", true).commit()
+        if (!isDeviceOwner(context)) {
+            dpm.removeActiveAdmin(admin(context))
+            return
+        }
         val admin = admin(context)
         try {
             dpm.setAlwaysOnVpnPackage(admin, null, false)
@@ -63,6 +99,12 @@ object DeviceGuard {
         dpm.setUninstallBlocked(admin, context.packageName, false)
         @Suppress("DEPRECATION")
         dpm.clearDeviceOwnerApp(context.packageName)
+        // Some Android versions leave the plain admin on; drop it so uninstall works.
+        try {
+            if (isAdminActive(context)) dpm.removeActiveAdmin(admin)
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not remove admin: ${e.message}")
+        }
         Log.i(TAG, "Device owner released")
     }
 

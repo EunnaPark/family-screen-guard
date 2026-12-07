@@ -10,8 +10,11 @@ class DeviceCard extends StatelessWidget {
     required this.usage,
     required this.onTap,
     required this.onShowCode,
+    this.warning,
   });
 
+  /// Tampering / missed check-ins, shown in red.
+  final String? warning;
   final Device device;
   final DailyUsage? usage;
   final VoidCallback onTap;
@@ -72,6 +75,22 @@ class DeviceCard extends StatelessWidget {
                         color: scheme.onSurfaceVariant,
                       ),
                     ),
+                    if (warning != null) ...[
+                      const SizedBox(height: 4),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(Icons.warning_amber_rounded, size: 16, color: scheme.error),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              warning!,
+                              style: TextStyle(fontSize: 12, color: scheme.error),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),

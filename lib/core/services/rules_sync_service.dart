@@ -60,6 +60,9 @@ class RulesSyncService {
         .doc(deviceId);
 
     _deviceRef = base;
+    guard
+        .setIdentity(parentUid: parentUid, deviceId: deviceId)
+        .catchError((Object e) => debugPrint('[RulesSync] setIdentity failed: $e'));
 
     // 규칙 구독
     _rulesSub?.cancel();
@@ -169,13 +172,14 @@ class RulesSyncService {
 
   Future<void> _syncProtection(DeviceRules rules) async {
     try {
-      if (!await guard.isDeviceOwner()) {
+      final level = await guard.level();
+      if (!rules.uninstallProtection) {
+        if (level != ProtectionLevel.none) await guard.releaseProtection();
         await _reportProtection(false);
-      } else if (rules.uninstallProtection) {
+      } else if (level == ProtectionLevel.owner) {
         await _reportProtection(await guard.applyProtection());
       } else {
-        await guard.releaseProtection();
-        await _reportProtection(false);
+        await _reportProtection(level == ProtectionLevel.admin);
       }
     } catch (e) {
       debugPrint('[RulesSync] protection error: $e');
