@@ -18,12 +18,23 @@ service cloud.firestore {
 
       match /devices/{deviceId} {
         allow read, write: if isParent(userId);
-        // Pairing: whoever holds the pairing code may (re)claim the device, e.g. after a
-        // reinstall. Afterwards the child may only refresh its FCM token and report
-        // status: protection on/off, check-in time and tampering.
+        // Pairing: the QR code carries a one-time token that only the parent can read
+        // (this doc isn't readable by anyone else). Presenting it within 15 minutes claims
+        // the device and deletes the token, so a code can't be reused or replayed later.
         allow update: if request.auth != null
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['childUid', 'fcmToken', 'protectionActive', 'lastSeen', 'tamperedAt', 'tamperReason'])
-          && request.resource.data.childUid == request.auth.uid;
+          && resource.data.get('pairingToken', null) != null
+          && request.time < resource.data.pairingExpiresAt
+          && request.resource.data.get('pairingClaim', null) == resource.data.pairingToken
+          && request.resource.data.get('pairingToken', null) == null
+          && request.resource.data.childUid == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['childUid', 'pairingToken', 'pairingClaim']);
+        // The paired phone may only refresh its FCM token and report status:
+        // protection on/off, check-in time and tampering.
+        allow update: if request.auth != null
+          && resource.data.get('childUid', null) == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['fcmToken', 'protectionActive', 'lastSeen', 'tamperedAt', 'tamperReason']);
 
         match /config/{doc} {
           allow read: if isParent(userId) || isChild(userId, deviceId);

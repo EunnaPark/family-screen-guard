@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:math';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -58,6 +61,23 @@ class FirestoreService {
           ..set(ref, device.toMap())
           ..set(ref.collection('config').doc('rules'), DeviceRules.empty().toMap()))
         .commit();
+  }
+
+  static const pairingCodeLifetime = Duration(minutes: 15);
+
+  /// Makes a fresh one-time pairing code (`parentUid:deviceId:token`) for the QR.
+  /// The token is random, readable only by the parent, valid for 15 minutes and used up
+  /// by the first phone that scans it. Showing a new code cancels the previous one.
+  Future<String> createPairingCode(String deviceId) async {
+    final random = Random.secure();
+    final token = base64UrlEncode(List.generate(24, (_) => random.nextInt(256)))
+        .replaceAll('=', '');
+    await _devicesCol.doc(deviceId).update({
+      'pairingToken': token,
+      'pairingExpiresAt':
+          Timestamp.fromDate(DateTime.now().add(pairingCodeLifetime)),
+    });
+    return '$_uid:$deviceId:$token';
   }
 
   /// Firestore doesn't cascade deletes, so subcollections are removed explicitly.

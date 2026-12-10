@@ -103,75 +103,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 
   void _showPairingCode(BuildContext context, Device device) {
-    final uid = ref.read(authServiceProvider).currentUser?.uid ?? '';
-    final code = '$uid:${device.id}';
-
     showDialog(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Child Device Pairing Code'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'On the child\'s phone, open Family Screen Guard, tap '
-              '"Register as Child Device", then "Scan QR Code".',
-              style: TextStyle(fontSize: 13),
-            ),
-            const SizedBox(height: 16),
-            // White background so the code scans in dark mode too.
-            Container(
-              color: Colors.white,
-              padding: const EdgeInsets.all(12),
-              child: QrImageView(data: code, size: 220),
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              "Can't scan? Copy this code instead:",
-              style: TextStyle(fontSize: 12),
-            ),
-            const SizedBox(height: 4),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: SelectableText(
-                code,
-                style: const TextStyle(
-                  fontFamily: 'monospace',
-                  fontSize: 13,
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Device: ${device.name}',
-              style: const TextStyle(fontSize: 12),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton.icon(
-            icon: const Icon(Icons.copy, size: 16),
-            label: const Text('Copy'),
-            onPressed: () {
-              Clipboard.setData(ClipboardData(text: code));
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Copied to clipboard')),
-              );
-              Navigator.pop(context);
-            },
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
-        ],
-      ),
+      builder: (_) => _PairingDialog(device: device),
     );
   }
+
 }
 
 class _DeviceCardWithUsage extends ConsumerWidget {
@@ -340,6 +277,110 @@ class _AddDeviceDialogState extends ConsumerState<_AddDeviceDialog> {
               : const Text('Add'),
         ),
       ],
+    );
+  }
+}
+
+/// Shows a freshly generated one-time pairing code as a QR code.
+class _PairingDialog extends ConsumerStatefulWidget {
+  const _PairingDialog({required this.device});
+  final Device device;
+
+  @override
+  ConsumerState<_PairingDialog> createState() => _PairingDialogState();
+}
+
+class _PairingDialogState extends ConsumerState<_PairingDialog> {
+  late Future<String> _code = _create();
+  late DateTime _expires;
+
+  Future<String> _create() {
+    _expires = DateTime.now().add(FirestoreService.pairingCodeLifetime);
+    return ref.read(firestoreServiceProvider).createPairingCode(widget.device.id);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return FutureBuilder<String>(
+      future: _code,
+      builder: (context, snap) {
+        final code = snap.data;
+        return AlertDialog(
+          title: Text('Pair ${widget.device.name}'),
+          content: SizedBox(
+            width: 280,
+            child: switch (snap.connectionState) {
+              ConnectionState.done when snap.hasError => Text(
+                  'Could not create a pairing code: ${snap.error}',
+                  style: TextStyle(color: scheme.error),
+                ),
+              ConnectionState.done => Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'On the child\'s phone, open Family Screen Guard, tap '
+                      '"Register as Child Device", then "Scan QR Code".',
+                      style: TextStyle(fontSize: 13),
+                    ),
+                    const SizedBox(height: 16),
+                    // White background so the code scans in dark mode too.
+                    Container(
+                      color: Colors.white,
+                      padding: const EdgeInsets.all(12),
+                      child: QrImageView(data: code!, size: 220),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Works once, until '
+                      '${TimeOfDay.fromDateTime(_expires).format(context)}',
+                      style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text("Can't scan? Copy this code instead:",
+                        style: TextStyle(fontSize: 12)),
+                    const SizedBox(height: 4),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: scheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: SelectableText(code,
+                          style: const TextStyle(fontFamily: 'monospace', fontSize: 12)),
+                    ),
+                  ],
+                ),
+              _ => const SizedBox(
+                  height: 120,
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+            },
+          ),
+          actions: [
+            if (code != null)
+              TextButton.icon(
+                icon: const Icon(Icons.copy, size: 16),
+                label: const Text('Copy'),
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: code));
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Copied to clipboard')),
+                  );
+                },
+              ),
+            if (snap.connectionState == ConnectionState.done)
+              TextButton(
+                onPressed: () => setState(() => _code = _create()),
+                child: const Text('New code'),
+              ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
+            ),
+          ],
+        );
+      },
     );
   }
 }

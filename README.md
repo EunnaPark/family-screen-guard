@@ -27,7 +27,8 @@ Firebase
 ### Parent (Web)
 1. Go to the hosted URL
 2. Sign up / Sign in
-3. Add Device → enter device name → a pairing QR code appears (reopen it later with the key icon on the device card)
+3. Add Device → enter device name → a pairing QR code appears (reopen it later with the QR icon on the device card).
+   Each QR code works once and expires after 15 minutes; tap **New code** for another.
 
 ### Child Device (Android)
 1. Download APK from [GitHub Releases](https://github.com/EunnaPark/family-screen-guard/releases)
@@ -99,6 +100,15 @@ flutter run -d chrome          # web
 flutter build apk --debug      # Android APK
 ```
 
+### Security rules tests
+
+`firestore-tests/` checks `firestore.rules` against the Firestore emulator (pairing tokens,
+child/attacker access). Needs Node and Java:
+
+```bash
+cd firestore-tests && npm install && npm test
+```
+
 ## CI/CD
 
 - **Push to main** → GitHub Actions builds and deploys web to Firebase Hosting
@@ -112,6 +122,7 @@ flutter build apk --debug      # Android APK
 
 - Parents authenticate via Firebase Auth
 - Firestore rules enforce per-user data isolation
-- Child devices sign in anonymously and claim their device with the pairing code; they can
+- Child devices sign in anonymously and claim their device with a one-time pairing token
+  (random, parent-readable only, expires in 15 minutes, deleted when used); they can
   read only their own device's config and write only its usage stats and status fields
 - No sensitive personal data stored

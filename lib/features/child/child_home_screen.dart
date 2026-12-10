@@ -8,7 +8,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/models/notification_settings.dart';
 import '../../core/services/auth_service.dart';
-import '../../core/services/child_session.dart';
 import '../../core/services/device_guard_service.dart';
 import '../../core/services/device_identity_service.dart';
 import '../../core/services/firestore_service.dart';
@@ -85,17 +84,6 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
     _usageTimer = Timer.periodic(const Duration(minutes: 5), (_) => _reportUsage());
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final identity = ref.read(deviceIdentityServiceProvider);
-      // Phones paired before anonymous sign-in existed claim their device on first run.
-      if (FirebaseAuth.instance.currentUser == null &&
-          identity.parentUid != null &&
-          identity.deviceId != null) {
-        try {
-          await claimChildDevice(
-              parentUid: identity.parentUid!, deviceId: identity.deviceId!);
-        } catch (e) {
-          debugPrint('[Child] claim failed: $e');
-        }
-      }
       if (!mounted) return;
       _reportUsage();
       _refreshProtected();

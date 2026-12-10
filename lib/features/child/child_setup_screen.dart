@@ -37,32 +37,34 @@ class _ChildSetupScreenState extends ConsumerState<ChildSetupScreen> {
 
   Future<void> _register() async {
     if (_loading) return;
-    final raw = _codeCtrl.text.trim();
-    final parts = raw.split(':');
-    if (parts.length != 2 || parts[0].length < 20 || parts[1].isEmpty) {
+    final code = PairingCode.tryParse(_codeCtrl.text);
+    if (code == null) {
       setState(() => _error = "That isn't a Family Screen Guard pairing code");
       return;
     }
 
-    final parentUid = parts[0];
-    final deviceId = parts[1];
-
     setState(() { _loading = true; _error = null; });
 
     try {
-      await claimChildDevice(parentUid: parentUid, deviceId: deviceId);
+      await claimChildDevice(code);
       final identity = ref.read(deviceIdentityServiceProvider);
       await identity.registerAsChildDevice(
-        deviceId: deviceId,
-        parentUid: parentUid,
+        deviceId: code.deviceId,
+        parentUid: code.parentUid,
       );
       if (mounted) context.go('/child/home');
     } on FirebaseException catch (e) {
-      // A missing device fails the rules check, so not-found shows up as permission-denied.
       setState(() {
-        _error = e.code == 'permission-denied' || e.code == 'not-found'
-            ? 'Pairing code not recognised — open it again in the parent dashboard'
-            : 'Registration failed: ${e.message}';
+        _error = switch (e.code) {
+          // A wrong, used or expired code (or a deleted device) fails the rules check.
+          'permission-denied' || 'not-found' =>
+            'This code is expired or already used — show a new QR code in the parent '
+                'dashboard and scan again',
+          'operation-not-allowed' || 'admin-restricted-operation' =>
+            'Anonymous sign-in is turned off in Firebase (Authentication → Sign-in '
+                'method → Anonymous)',
+          _ => 'Registration failed (${e.code}): ${e.message}',
+        };
         _loading = false;
       });
     } catch (e) {
