@@ -42,7 +42,7 @@ jobs:
           EOF
 
       - name: Build debug APK
-        run: flutter build apk --debug
+        run: flutter build apk --debug --dart-define=APP_BUILD=${{ github.run_number }}
 
       - name: Create GitHub Release
         run: |

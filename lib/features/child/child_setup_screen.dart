@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import '../../core/app_build.dart';
 import '../../core/services/child_session.dart';
 import '../../core/services/device_identity_service.dart';
 
@@ -39,7 +40,12 @@ class _ChildSetupScreenState extends ConsumerState<ChildSetupScreen> {
     if (_loading) return;
     final code = PairingCode.tryParse(_codeCtrl.text);
     if (code == null) {
-      setState(() => _error = "That isn't a Family Screen Guard pairing code");
+      // The old two-part code (parentUid:deviceId) means the parent's page is outdated.
+      final oldFormat = _codeCtrl.text.trim().split(':').length == 2;
+      setState(() => _error = oldFormat
+          ? 'This QR code is from an old version of the parent page — reload it '
+              '(Ctrl+Shift+R) and show the QR code again'
+          : "That isn't a Family Screen Guard pairing code");
       return;
     }
 
@@ -143,6 +149,11 @@ class _ChildSetupScreenState extends ConsumerState<ChildSetupScreen> {
               TextButton(
                 onPressed: () => context.go('/login'),
                 child: const Text('Sign in as Parent'),
+              ),
+              Text(
+                appBuildLabel,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
               ),
             ],
           ),

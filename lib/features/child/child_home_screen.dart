@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/app_build.dart';
 import '../../core/models/notification_settings.dart';
 import '../../core/services/auth_service.dart';
 import '../../core/services/device_guard_service.dart';
@@ -336,6 +337,8 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
             Text('Device ID: ${identity.deviceId ?? '-'}'),
             const SizedBox(height: 4),
             Text('Parent UID: ${identity.parentUid ?? '-'}'),
+            const SizedBox(height: 4),
+            Text(appBuildLabel),
           ],
         ),
         actions: [
