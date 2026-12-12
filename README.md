@@ -5,6 +5,10 @@ A Flutter app for parents to monitor and manage their child's screen time.
 ## Features
 
 - **Parent Dashboard** (web + Android): Add child devices, view usage, set blocked domains and bedtime
+- **Daily time limits** for YouTube, TikTok and Instagram (Usage tab): the child phone checks
+  usage every minute and, once the limit is used up, blocks the app's domains (app and website)
+  until midnight. Needs usage access on the child phone. Presets live in
+  `lib/core/models/app_limits.dart`
 - **Child App** (Android): Managed device that respects parent settings
 - **Real-time sync** via Firebase Firestore
 - **Pairing code** system to link child device to parent account

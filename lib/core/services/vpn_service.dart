@@ -17,10 +17,12 @@ class VpnService {
   Stream<bool> get runningStream => _runningController.stream;
 
   /// [bedtimeStart]/[bedtimeEnd] are minutes since midnight, -1 when off.
+  /// [limits]: daily time limits, each {name, packages, domains, minutes}.
   Future<bool> startVpn(
     List<String> blocklist, {
     int bedtimeStart = -1,
     int bedtimeEnd = -1,
+    List<Map<String, Object>> limits = const [],
   }) async {
     if (kIsWeb) return false;
     try {
@@ -30,6 +32,7 @@ class VpnService {
           'blocklist': blocklist,
           'bedtimeStart': bedtimeStart,
           'bedtimeEnd': bedtimeEnd,
+          'limits': limits,
         },
       );
       _runningController.add(true);
@@ -50,12 +53,14 @@ class VpnService {
     List<String> blocklist, {
     int bedtimeStart = -1,
     int bedtimeEnd = -1,
+    List<Map<String, Object>> limits = const [],
   }) async {
     if (kIsWeb) return;
     await _channel.invokeMethod('updateBlocklist', {
       'blocklist': blocklist,
       'bedtimeStart': bedtimeStart,
       'bedtimeEnd': bedtimeEnd,
+      'limits': limits,
     });
     // On protected phones the VPN never stops, so turning the filter back on lands here.
     _runningController.add(true);

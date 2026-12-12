@@ -40,19 +40,100 @@ class DnsVpnService : VpnService() {
         @Volatile var bedtimeStartMin = -1
         @Volatile var bedtimeEndMin = -1
 
+        /** A daily time limit: once [packages] reach [minutes] today, [domains] are blocked. */
+        data class AppLimit(
+            val name: String,
+            val packages: List<String>,
+            val domains: List<String>,
+            val minutes: Int,
+        )
+        @Volatile var limits: List<AppLimit> = emptyList()
+        /** Domains of apps whose limit is used up today. */
+        @Volatile var limitBlocked: Set<String> = emptySet()
+        private const val LIMIT_CHANNEL_ID = "time_limits"
+
         private const val PREFS = "dns_filter"
 
         // Persisted so a service restarted by Android (START_STICKY) keeps enforcing the
         // last rules even if the Flutter side never runs again.
-        fun saveConfig(context: Context, list: List<String>, start: Int, end: Int) {
+        fun saveConfig(
+            context: Context, list: List<String>, start: Int, end: Int, limitsJson: String = "[]",
+        ) {
             blocklist = list.toSet()
             bedtimeStartMin = start
             bedtimeEndMin = end
+            limits = parseLimits(limitsJson)
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putStringSet("blocklist", list.toSet())
                 .putInt("bedtimeStart", start)
                 .putInt("bedtimeEnd", end)
+                .putString("limits", limitsJson)
                 .apply()
+            // Apply a new or changed limit right away instead of at the next minute tick.
+            val app = context.applicationContext
+            Thread { checkLimits(app) }.start()
+        }
+
+        private fun parseLimits(json: String): List<AppLimit> = try {
+            val arr = org.json.JSONArray(json)
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                fun strings(key: String) = o.getJSONArray(key).let { a ->
+                    (0 until a.length()).map { a.getString(it).lowercase() }
+                }
+                AppLimit(o.getString("name"), strings("packages"), strings("domains"), o.getInt("minutes"))
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Bad limits config: ${e.message}")
+            emptyList()
+        }
+
+        /** Re-reads today's usage and updates [limitBlocked]. Blocking; run off the main thread. */
+        fun checkLimits(context: Context) {
+            val current = limits
+            if (current.isEmpty() || !UsageReader.hasPermission(context)) {
+                limitBlocked = emptySet()
+                return
+            }
+            val used = try {
+                UsageReader.todayMinutesByPackage(context)
+            } catch (e: Exception) {
+                Log.w(TAG, "Usage read failed: ${e.message}")
+                return
+            }
+            val blocked = HashSet<String>()
+            for (limit in current) {
+                val minutes = limit.packages.sumOf { used[it] ?: 0 }
+                if (minutes >= limit.minutes) {
+                    blocked.addAll(limit.domains)
+                    notifyLimitReached(context, limit.name)
+                }
+            }
+            limitBlocked = blocked
+        }
+
+        /** Once per app per day. */
+        private fun notifyLimitReached(context: Context, name: String) {
+            val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+                .format(java.util.Date())
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val key = "notified_$name"
+            if (prefs.getString(key, null) == day) return
+            prefs.edit().putString(key, day).apply()
+
+            val nm = context.getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(
+                NotificationChannel(LIMIT_CHANNEL_ID, "Time limits", NotificationManager.IMPORTANCE_DEFAULT)
+            )
+            nm.notify(
+                name.hashCode(),
+                Notification.Builder(context, LIMIT_CHANNEL_ID)
+                    .setContentTitle("$name time is up for today")
+                    .setContentText("$name is blocked until midnight.")
+                    .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                    .setAutoCancel(true)
+                    .build()
+            )
         }
 
         private fun loadConfig(context: Context) {
@@ -60,6 +141,7 @@ class DnsVpnService : VpnService() {
             blocklist = prefs.getStringSet("blocklist", emptySet())?.toSet() ?: emptySet()
             bedtimeStartMin = prefs.getInt("bedtimeStart", -1)
             bedtimeEndMin = prefs.getInt("bedtimeEnd", -1)
+            limits = parseLimits(prefs.getString("limits", "[]") ?: "[]")
         }
 
         fun inBedtime(): Boolean {
@@ -120,6 +202,10 @@ class DnsVpnService : VpnService() {
         heartbeat = java.util.concurrent.Executors.newSingleThreadScheduledExecutor().also {
             it.scheduleWithFixedDelay(
                 { DeviceStatus.heartbeat(this) }, 0, 15, java.util.concurrent.TimeUnit.MINUTES
+            )
+            // Daily time limits: usage is re-checked every minute.
+            it.scheduleWithFixedDelay(
+                { checkLimits(this) }, 0, 1, java.util.concurrent.TimeUnit.MINUTES
             )
         }
         Log.i(TAG, "VPN started, DNS filter active")
@@ -218,9 +304,10 @@ class DnsVpnService : VpnService() {
     private fun isBlocked(domain: String): Boolean {
         val lower = domain.lowercase().trimEnd('.')
         if (inBedtime()) return true
-        return blocklist.any { blocked ->
+        fun matches(set: Set<String>) = set.any { blocked ->
             lower == blocked || lower.endsWith(".$blocked")
         }
+        return matches(blocklist) || matches(limitBlocked)
     }
 
     private fun forwardDnsQuery(

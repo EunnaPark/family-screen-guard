@@ -125,6 +125,15 @@ class FirestoreService {
         SetOptions(merge: true),
       );
 
+  /// [minutes] null removes the limit.
+  Future<void> setDailyLimit(String deviceId, String presetId, int? minutes) =>
+      _devicesCol.doc(deviceId).collection('config').doc('rules').set(
+        {
+          'dailyLimits': {presetId: minutes ?? FieldValue.delete()},
+        },
+        SetOptions(merge: true),
+      );
+
   Future<void> addBlockedDomain(String deviceId, String domain) =>
       _devicesCol.doc(deviceId).collection('config').doc('rules').set(
         {'blockedDomains': FieldValue.arrayUnion([domain])},

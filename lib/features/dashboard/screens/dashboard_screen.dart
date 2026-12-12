@@ -133,7 +133,7 @@ class _DeviceCardWithUsage extends ConsumerWidget {
           ? null
           : deviceWarning(
               device,
-              filterExpected: rules.filterEnabled || rules.bedtime.enabled,
+              filterExpected: rules.filterRuns,
               protectionWanted: rules.uninstallProtection,
             ),
       usage: usageAsync.valueOrNull,

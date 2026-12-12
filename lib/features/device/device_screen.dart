@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/models/app_limits.dart';
 import '../../core/models/device.dart';
 import '../../core/models/device_rules.dart';
 import '../../core/models/notification_settings.dart';
+import '../../core/models/usage_stat.dart';
 import '../../core/services/firestore_service.dart';
 
 class DeviceScreen extends ConsumerWidget {
@@ -234,7 +236,7 @@ class _WarningBanner extends ConsumerWidget {
     if (device == null) return const SizedBox.shrink();
     final warning = deviceWarning(
       device,
-      filterExpected: rules.filterEnabled || rules.bedtime.enabled,
+      filterExpected: rules.filterRuns,
       protectionWanted: rules.uninstallProtection,
     );
     if (warning == null) return const SizedBox.shrink();
@@ -554,64 +556,156 @@ class _UsageTab extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final usageAsync = ref.watch(todayUsageProvider(deviceId));
+    final usage = ref.watch(todayUsageProvider(deviceId)).valueOrNull;
+    final rules = ref.watch(rulesProvider(deviceId)).valueOrNull;
+    final apps = usage?.apps ?? const <AppUsage>[];
+    final total = usage?.totalMinutes ?? 0;
 
-    return usageAsync.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => Center(child: Text('$e')),
-      data: (usage) => usage == null || usage.apps.isEmpty
-          ? const Center(child: Text('No usage data today'))
-          : ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: usage.apps.length + 1,
-              itemBuilder: (ctx, i) {
-                if (i == 0) {
-                  final h = usage.totalMinutes ~/ 60;
-                  final m = usage.totalMinutes % 60;
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('Total screen time today',
-                            style: TextStyle(fontWeight: FontWeight.bold)),
-                        Text(
-                          h > 0 ? '${h}h ${m}m' : '${m}m',
-                          style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
-                        ),
-                      ],
-                    ),
-                  );
-                }
-                final app = usage.apps[i - 1];
-                final ratio = usage.totalMinutes > 0
-                    ? app.minutes / usage.totalMinutes
-                    : 0.0;
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        const Text('Daily Limits', style: TextStyle(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 4),
+        Text(
+          'When the time is used up, the app and its website are blocked until midnight.',
+          style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
+        ),
+        const SizedBox(height: 8),
+        for (final MapEntry(key: id, value: preset) in limitPresets.entries)
+          _LimitTile(
+            deviceId: deviceId,
+            presetId: id,
+            preset: preset,
+            limit: rules?.dailyLimits[id],
+            usedMinutes: _usedMinutes(apps, preset),
+          ),
+        const Divider(height: 32),
+        if (apps.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 24),
+            child: Center(child: Text('No usage data today')),
+          )
+        else ...[
+          const Text('Total screen time today', style: TextStyle(fontWeight: FontWeight.bold)),
+          Text(
+            formatMinutes(total),
+            style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 16),
+          for (final app in apps)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(app.appName,
-                              style: const TextStyle(fontWeight: FontWeight.w500)),
-                          Text('${app.minutes}m',
-                              style: const TextStyle(fontWeight: FontWeight.w600)),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      LinearProgressIndicator(
-                        value: ratio,
-                        borderRadius: BorderRadius.circular(4),
-                        minHeight: 6,
-                      ),
+                      Text(app.appName, style: const TextStyle(fontWeight: FontWeight.w500)),
+                      Text('${app.minutes}m',
+                          style: const TextStyle(fontWeight: FontWeight.w600)),
                     ],
                   ),
-                );
-              },
+                  const SizedBox(height: 4),
+                  LinearProgressIndicator(
+                    value: total > 0 ? app.minutes / total : 0,
+                    borderRadius: BorderRadius.circular(4),
+                    minHeight: 6,
+                  ),
+                ],
+              ),
             ),
+        ],
+      ],
+    );
+  }
+
+  // Usage docs key apps by package name with dots replaced by underscores.
+  static int _usedMinutes(List<AppUsage> apps, LimitPreset preset) {
+    final ids = {for (final p in preset.packages) p.replaceAll('.', '_')};
+    return apps.where((a) => ids.contains(a.appId)).fold(0, (sum, a) => sum + a.minutes);
+  }
+}
+
+class _LimitTile extends ConsumerWidget {
+  const _LimitTile({
+    required this.deviceId,
+    required this.presetId,
+    required this.preset,
+    required this.limit,
+    required this.usedMinutes,
+  });
+
+  final String deviceId;
+  final String presetId;
+  final LimitPreset preset;
+  final int? limit;
+  final int usedMinutes;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
+    final limit = this.limit;
+    final reached = limit != null && usedMinutes >= limit;
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 8, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(preset.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                ),
+                DropdownButton<int?>(
+                  value: limit,
+                  underline: const SizedBox.shrink(),
+                  items: [
+                    const DropdownMenuItem<int?>(value: null, child: Text('No limit')),
+                    for (final m in {...limitChoices, if (limit != null) limit}.toList()..sort())
+                      DropdownMenuItem<int?>(value: m, child: Text('${formatMinutes(m)} / day')),
+                  ],
+                  onChanged: (m) async {
+                    try {
+                      await ref.read(firestoreServiceProvider).setDailyLimit(deviceId, presetId, m);
+                    } catch (e) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context)
+                            .showSnackBar(SnackBar(content: Text('Failed: $e')));
+                      }
+                    }
+                  },
+                ),
+              ],
+            ),
+            if (limit != null) ...[
+              LinearProgressIndicator(
+                value: (usedMinutes / limit).clamp(0.0, 1.0),
+                color: reached ? scheme.error : null,
+                borderRadius: BorderRadius.circular(4),
+                minHeight: 6,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                reached
+                    ? 'Time is up — blocked until midnight (${formatMinutes(usedMinutes)} used)'
+                    : '${formatMinutes(usedMinutes)} of ${formatMinutes(limit)} used today',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: reached ? scheme.error : scheme.onSurfaceVariant,
+                ),
+              ),
+            ] else
+              Text(
+                usedMinutes > 0 ? '${formatMinutes(usedMinutes)} today' : 'Not used today',
+                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

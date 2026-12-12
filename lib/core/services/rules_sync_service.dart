@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/app_limits.dart';
 import '../models/device_rules.dart';
 import '../models/notification_settings.dart';
 import 'device_guard_service.dart';
@@ -139,7 +140,19 @@ class RulesSyncService {
     // so it keeps running whenever bedtime is configured.
     final bedStart = rules.bedtime.enabled ? _toMinutes(rules.bedtime.start) : -1;
     final bedEnd = rules.bedtime.enabled ? _toMinutes(rules.bedtime.end) : -1;
-    final shouldRun = rules.filterEnabled || rules.bedtime.enabled;
+    final limits = [
+      for (final MapEntry(key: id, value: minutes) in rules.dailyLimits.entries)
+        if (limitPresets[id] case final preset?)
+          <String, Object>{
+            'name': preset.name,
+            'packages': preset.packages,
+            'domains': preset.domains,
+            'minutes': minutes,
+          },
+    ];
+    // Time limits are enforced by the filter too, so it runs while any is set.
+    final shouldRun =
+        rules.filterEnabled || rules.bedtime.enabled || limits.isNotEmpty;
     final blocklist =
         rules.filterEnabled ? rules.blockedDomains : const <String>[];
 
@@ -152,13 +165,14 @@ class RulesSyncService {
             WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
         if (inForeground && !_startDeclined) {
           final started = await vpnService
-              .startVpn(blocklist, bedtimeStart: bedStart, bedtimeEnd: bedEnd)
+              .startVpn(blocklist,
+                  bedtimeStart: bedStart, bedtimeEnd: bedEnd, limits: limits)
               .timeout(const Duration(minutes: 2), onTimeout: () => false);
           if (!started) _startDeclined = true;
         }
       } else if (shouldRun && isRunning) {
         await vpnService.updateBlocklist(blocklist,
-            bedtimeStart: bedStart, bedtimeEnd: bedEnd);
+            bedtimeStart: bedStart, bedtimeEnd: bedEnd, limits: limits);
       } else if (!shouldRun && isRunning) {
         await vpnService.stopVpn();
       }

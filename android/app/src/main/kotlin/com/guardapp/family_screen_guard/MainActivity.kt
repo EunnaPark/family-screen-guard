@@ -109,6 +109,7 @@ class MainActivity : FlutterActivity() {
             call.argument<List<String>>("blocklist") ?: emptyList(),
             call.argument<Int>("bedtimeStart") ?: -1,
             call.argument<Int>("bedtimeEnd") ?: -1,
+            org.json.JSONArray(call.argument<List<Any>>("limits") ?: emptyList<Any>()).toString(),
         )
     }
 

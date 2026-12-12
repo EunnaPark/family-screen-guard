@@ -45,6 +45,9 @@ class DeviceRules {
     required this.bedtime,
   });
 
+  /// The phone's filter runs (and checks in) whenever any of these is on.
+  bool get filterRuns => filterEnabled || bedtime.enabled || dailyLimits.isNotEmpty;
+
   factory DeviceRules.empty() => DeviceRules(
         blockedDomains: const [],
         blockedApps: const [],

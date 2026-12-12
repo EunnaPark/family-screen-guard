@@ -33,11 +33,13 @@ object UsageReader {
         )
     }
 
-    /** Foreground minutes per launchable app since local midnight. */
+    /** Foreground minutes per package since local midnight (no filtering). */
+    fun todayMinutesByPackage(context: Context): Map<String, Int> =
+        foregroundMsToday(context).mapValues { (it.value / 60_000L).toInt() }
+
     @Suppress("DEPRECATION")
-    fun todayUsage(context: Context): List<Map<String, Any>> {
+    private fun foregroundMsToday(context: Context): Map<String, Long> {
         val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-        val pm = context.packageManager
         val start = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
@@ -58,11 +60,17 @@ object UsageReader {
                 }
             }
         }
+        // Apps still open count up to now.
         for ((pkg, t) in resumedAt) {
             totalMs[pkg] = (totalMs[pkg] ?: 0L) + (now - t)
         }
+        return totalMs
+    }
 
-        return totalMs.mapNotNull { (pkg, ms) ->
+    /** Foreground minutes per launchable app since local midnight. */
+    fun todayUsage(context: Context): List<Map<String, Any>> {
+        val pm = context.packageManager
+        return foregroundMsToday(context).mapNotNull { (pkg, ms) ->
             val minutes = (ms / 60_000L).toInt()
             // Skip the home screen and system UI: they have no launcher entry.
             if (minutes < 1 || pkg == context.packageName ||
