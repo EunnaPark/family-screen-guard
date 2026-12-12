@@ -149,6 +149,13 @@ class RulesSyncService {
             'domains': preset.domains,
             'minutes': minutes,
           },
+      for (final l in rules.appLimits)
+        <String, Object>{
+          'name': l.name,
+          'packages': [l.package],
+          'domains': const <String>[],
+          'minutes': l.minutes,
+        },
     ];
     // Time limits are enforced by the filter too, so it runs while any is set.
     final shouldRun =

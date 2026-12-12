@@ -6,7 +6,10 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
 import android.net.VpnService
+import android.os.Build
+import android.system.OsConstants
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import java.io.FileInputStream
@@ -14,6 +17,7 @@ import java.io.FileOutputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.net.InetSocketAddress
 
 class DnsVpnService : VpnService() {
 
@@ -50,6 +54,8 @@ class DnsVpnService : VpnService() {
         @Volatile var limits: List<AppLimit> = emptyList()
         /** Domains of apps whose limit is used up today. */
         @Volatile var limitBlocked: Set<String> = emptySet()
+        /** Apps (by uid) whose limit is used up today: all their lookups fail, so they go offline. */
+        @Volatile var limitBlockedUids: Set<Int> = emptySet()
         private const val LIMIT_CHANNEL_ID = "time_limits"
 
         private const val PREFS = "dns_filter"
@@ -93,6 +99,7 @@ class DnsVpnService : VpnService() {
             val current = limits
             if (current.isEmpty() || !UsageReader.hasPermission(context)) {
                 limitBlocked = emptySet()
+                limitBlockedUids = emptySet()
                 return
             }
             val used = try {
@@ -102,14 +109,23 @@ class DnsVpnService : VpnService() {
                 return
             }
             val blocked = HashSet<String>()
+            val blockedUids = HashSet<Int>()
             for (limit in current) {
                 val minutes = limit.packages.sumOf { used[it] ?: 0 }
                 if (minutes >= limit.minutes) {
                     blocked.addAll(limit.domains)
+                    for (pkg in limit.packages) {
+                        try {
+                            blockedUids.add(context.packageManager.getApplicationInfo(pkg, 0).uid)
+                        } catch (e: Exception) {
+                            // Not installed on this phone.
+                        }
+                    }
                     notifyLimitReached(context, limit.name)
                 }
             }
             limitBlocked = blocked
+            limitBlockedUids = blockedUids
         }
 
         /** Once per app per day. */
@@ -275,11 +291,33 @@ class DnsVpnService : VpnService() {
         val domain = parseDnsQuery(dnsPayload) ?: return null
         Log.d(TAG, "DNS query: $domain")
 
-        return if (isBlocked(domain)) {
+        return if (isBlocked(domain) || fromBlockedApp(packet, srcPort)) {
             Log.i(TAG, "Blocked: $domain")
             buildResponse(packet, dnsPayload, srcPort, ipHeaderLen, nxdomain = true)
         } else {
             forwardDnsQuery(packet, dnsPayload, srcPort, ipHeaderLen)
+        }
+    }
+
+    /**
+     * Whether the app that sent this lookup has used up its time limit. Android's resolver
+     * tags each query with the requesting app's uid, which the VPN app can look up
+     * (Android 10+). Older phones only get the domain-based blocking of presets.
+     */
+    private fun fromBlockedApp(packet: ByteArray, srcPort: Int): Boolean {
+        val uids = limitBlockedUids
+        if (uids.isEmpty() || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+        return try {
+            val src = InetAddress.getByAddress(packet.copyOfRange(12, 16))
+            val dst = InetAddress.getByAddress(packet.copyOfRange(16, 20))
+            val uid = getSystemService(ConnectivityManager::class.java).getConnectionOwnerUid(
+                OsConstants.IPPROTO_UDP,
+                InetSocketAddress(src, srcPort),
+                InetSocketAddress(dst, DNS_PORT),
+            )
+            uid in uids
+        } catch (e: Exception) {
+            false
         }
     }
 

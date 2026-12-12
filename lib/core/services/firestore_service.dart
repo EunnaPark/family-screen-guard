@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/device.dart';
+import '../models/app_limits.dart';
 import '../models/device_rules.dart';
 import '../models/notification_settings.dart';
 import '../models/usage_stat.dart';
@@ -133,6 +134,25 @@ class FirestoreService {
         },
         SetOptions(merge: true),
       );
+
+  /// Sets ([minutes]) or removes (null) the limit on one app, given the current list.
+  Future<void> setAppLimit(
+    String deviceId,
+    List<AppLimit> current, {
+    required String package,
+    required String name,
+    int? minutes,
+  }) {
+    final updated = [
+      for (final l in current)
+        if (l.package != package) l,
+      if (minutes != null) AppLimit(package: package, name: name, minutes: minutes),
+    ];
+    return _devicesCol.doc(deviceId).collection('config').doc('rules').set(
+      {'appLimits': [for (final l in updated) l.toMap()]},
+      SetOptions(merge: true),
+    );
+  }
 
   Future<void> addBlockedDomain(String deviceId, String domain) =>
       _devicesCol.doc(deviceId).collection('config').doc('rules').set(

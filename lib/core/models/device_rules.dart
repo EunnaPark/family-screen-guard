@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import 'app_limits.dart';
+
 class BedtimeSchedule {
   final String start; // e.g. "22:00"
   final String end;   // e.g. "07:00"
@@ -33,7 +35,8 @@ class DeviceRules {
   final bool uninstallProtection;
   final List<String> blockedDomains;
   final List<String> blockedApps;
-  final Map<String, int> dailyLimits; // appId → minutes
+  final Map<String, int> dailyLimits; // preset id (see limitPresets) → minutes
+  final List<AppLimit> appLimits; // limits on any other app
   final BedtimeSchedule bedtime;
 
   const DeviceRules({
@@ -42,11 +45,13 @@ class DeviceRules {
     required this.blockedDomains,
     required this.blockedApps,
     required this.dailyLimits,
+    this.appLimits = const [],
     required this.bedtime,
   });
 
   /// The phone's filter runs (and checks in) whenever any of these is on.
-  bool get filterRuns => filterEnabled || bedtime.enabled || dailyLimits.isNotEmpty;
+  bool get filterRuns =>
+      filterEnabled || bedtime.enabled || dailyLimits.isNotEmpty || appLimits.isNotEmpty;
 
   factory DeviceRules.empty() => DeviceRules(
         blockedDomains: const [],
@@ -61,6 +66,10 @@ class DeviceRules {
         blockedDomains: List<String>.from(d['blockedDomains'] ?? []),
         blockedApps: List<String>.from(d['blockedApps'] ?? []),
         dailyLimits: Map<String, int>.from(d['dailyLimits'] ?? {}),
+        appLimits: [
+          for (final m in (d['appLimits'] as List? ?? const []))
+            AppLimit.fromMap(Map<String, dynamic>.from(m as Map)),
+        ],
         bedtime: BedtimeSchedule.fromMap(
             Map<String, dynamic>.from(d['bedtime'] ?? {})),
       );
@@ -76,6 +85,7 @@ class DeviceRules {
         'blockedDomains': blockedDomains,
         'blockedApps': blockedApps,
         'dailyLimits': dailyLimits,
+        'appLimits': [for (final l in appLimits) l.toMap()],
         'bedtime': bedtime.toMap(),
       };
 }

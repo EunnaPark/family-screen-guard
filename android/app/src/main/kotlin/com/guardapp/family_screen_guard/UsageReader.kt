@@ -27,10 +27,19 @@ object UsageReader {
         return mode == AppOpsManager.MODE_ALLOWED
     }
 
+    /** Opens this app's own usage-access switch where the phone supports it, else the list. */
     fun openSettings(context: Context) {
-        context.startActivity(
-            Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
+        val direct = Intent(
+            Settings.ACTION_USAGE_ACCESS_SETTINGS,
+            android.net.Uri.parse("package:${context.packageName}"),
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            context.startActivity(direct)
+        } catch (e: android.content.ActivityNotFoundException) {
+            context.startActivity(
+                Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
     }
 
     /** Foreground minutes per package since local midnight (no filtering). */

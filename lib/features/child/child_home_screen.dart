@@ -13,9 +13,11 @@ import '../../core/services/device_guard_service.dart';
 import '../../core/services/device_identity_service.dart';
 import '../../core/services/firestore_service.dart';
 import '../../core/services/notification_service.dart';
+import '../../core/services/phone_setup_service.dart';
 import '../../core/services/rules_sync_service.dart';
 import '../../core/services/usage_service.dart';
 import '../../core/services/vpn_service.dart';
+import 'setup_checklist.dart';
 
 // The child isn't the parent account, so it reads the parent's settings doc by path.
 // Watches auth so it re-subscribes once the anonymous sign-in completes.
@@ -36,8 +38,10 @@ class ChildHomeScreen extends ConsumerStatefulWidget {
 class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
     with WidgetsBindingObserver {
   bool _requestSent = false;
-  bool _usageAllowed = true;
   bool _protected = false;
+  // Null until the first check, so the checklist doesn't flash on start.
+  Set<SetupStep>? _setupDone;
+  bool _setupBusy = false;
   Timer? _usageTimer;
 
   @override
@@ -50,26 +54,76 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
-    // Re-check after returning from the usage access settings screen.
+    // Re-check after returning from a settings screen.
     _reportUsage();
-    _refreshProtected();
+    _refreshSetup();
     ref.read(rulesSyncServiceProvider).onResumed();
   }
 
-  Future<void> _refreshProtected() async {
-    final level = await ref
-        .read(deviceGuardServiceProvider)
-        .level()
-        .catchError((_) => ProtectionLevel.none);
-    final protected = level != ProtectionLevel.none;
-    if (mounted && protected != _protected) setState(() => _protected = protected);
+  /// Re-checks every setup permission (cheap; runs on start and on every resume).
+  Future<void> _refreshSetup() async {
+    final setup = ref.read(phoneSetupServiceProvider);
+    Future<bool> safe(Future<bool> f) => f.catchError((_) => false);
+    final results = await Future.wait([
+      safe(setup.hasVpnPermission()),
+      safe(ref.read(usageServiceProvider).hasPermission()),
+      safe(setup.notificationsEnabled()),
+      ref
+          .read(deviceGuardServiceProvider)
+          .level()
+          .then((l) => l != ProtectionLevel.none)
+          .catchError((_) => false),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _protected = results[3];
+      _setupDone = {
+        for (final (i, step) in SetupStep.values.indexed)
+          if (results[i]) step,
+      };
+    });
+  }
+
+  Future<void> _runSetupStep(SetupStep step) async {
+    setState(() => _setupBusy = true);
+    try {
+      switch (step) {
+        case SetupStep.filter:
+          await ref.read(phoneSetupServiceProvider).requestVpnPermission();
+          // Start the filter now if the parent already turned something on.
+          ref.read(rulesSyncServiceProvider).onResumed();
+        case SetupStep.usage:
+          await ref.read(usageServiceProvider).openSettings();
+        case SetupStep.notifications:
+          await _setupNotifications(ask: true);
+        case SetupStep.protection:
+          await ref.read(deviceGuardServiceProvider).requestAdmin();
+      }
+    } catch (e) {
+      debugPrint('[Setup] $step failed: $e');
+    } finally {
+      if (mounted) setState(() => _setupBusy = false);
+    }
+    // Dialog-based steps finish without leaving the app, so no resume event follows.
+    await _refreshSetup();
+  }
+
+  /// Saves the FCM token. Only shows the permission dialog when [ask] is true
+  /// (from the checklist), so the app doesn't pop dialogs on its own at start.
+  Future<void> _setupNotifications({required bool ask}) async {
+    final identity = ref.read(deviceIdentityServiceProvider);
+    if (!ask && !await ref.read(phoneSetupServiceProvider).notificationsEnabled()) return;
+    final notif = ref.read(notificationServiceProvider);
+    final granted = await notif.requestPermission();
+    if (granted && identity.deviceId != null && identity.parentUid != null) {
+      await notif.saveFcmToken(parentUid: identity.parentUid!, deviceId: identity.deviceId!);
+    }
   }
 
   Future<void> _reportUsage() async {
     final identity = ref.read(deviceIdentityServiceProvider);
     final usage = ref.read(usageServiceProvider);
     final allowed = await usage.hasPermission();
-    if (mounted && allowed != _usageAllowed) setState(() => _usageAllowed = allowed);
     if (!allowed || identity.parentUid == null || identity.deviceId == null) return;
     try {
       await usage.report(parentUid: identity.parentUid!, deviceId: identity.deviceId!);
@@ -87,18 +141,10 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
       final identity = ref.read(deviceIdentityServiceProvider);
       if (!mounted) return;
       _reportUsage();
-      _refreshProtected();
+      _refreshSetup();
       // 규칙 실시간 구독 시작
       ref.read(rulesSyncServiceProvider).start(identity);
-      // FCM 권한 요청 + 토큰 저장
-      final notif = ref.read(notificationServiceProvider);
-      final granted = await notif.requestPermission();
-      if (granted && identity.deviceId != null && identity.parentUid != null) {
-        await notif.saveFcmToken(
-          parentUid: identity.parentUid!,
-          deviceId: identity.deviceId!,
-        );
-      }
+      await _setupNotifications(ask: false);
     });
   }
 
@@ -135,16 +181,17 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          if (!_usageAllowed) ...[
-            Card(
-              color: scheme.errorContainer,
-              child: ListTile(
-                leading: Icon(Icons.bar_chart_rounded, color: scheme.onErrorContainer),
-                title: const Text('Allow usage access'),
-                subtitle: const Text(
-                    'Tap, find Family Screen Guard, and turn on "Permit usage access" so your parent can see screen time.'),
-                onTap: () => ref.read(usageServiceProvider).openSettings(),
-              ),
+          if (_setupDone case final done?) ...[
+            SetupChecklist(
+              steps: [
+                SetupStep.filter,
+                SetupStep.usage,
+                SetupStep.notifications,
+                if (rules?.uninstallProtection != false) SetupStep.protection,
+              ],
+              done: done,
+              busy: _setupBusy,
+              onRun: _runSetupStep,
             ),
             const SizedBox(height: 16),
           ],
@@ -199,19 +246,6 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
           ),
           const SizedBox(height: 16),
 
-          if (!_protected && rules?.uninstallProtection != false) ...[
-            Card(
-              color: scheme.errorContainer,
-              child: ListTile(
-                leading: Icon(Icons.lock_open_rounded, color: scheme.onErrorContainer),
-                title: const Text('Turn on protection'),
-                subtitle: const Text(
-                    'For your parent: tap, then "Activate" so the app can\'t be removed.'),
-                onTap: () => ref.read(deviceGuardServiceProvider).requestAdmin(),
-              ),
-            ),
-            const SizedBox(height: 16),
-          ],
           if (_protected) ...[
             Card(
               child: ListTile(
@@ -285,7 +319,7 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
   }
 
   Future<void> _confirmUnregister(DeviceIdentityService identity) async {
-    await _refreshProtected();
+    await _refreshSetup();
     if (!mounted) return;
     if (_protected) {
       await showDialog<void>(

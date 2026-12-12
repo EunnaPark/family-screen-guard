@@ -1,4 +1,22 @@
-/// Apps that can get a daily time limit. Usage is measured by [packages] on the child
+/// A daily limit on any app, picked from the child's usage list. Once used up, every
+/// lookup from that app fails, so the app loses internet until midnight.
+class AppLimit {
+  const AppLimit({required this.package, required this.name, required this.minutes});
+
+  final String package;
+  final String name;
+  final int minutes;
+
+  factory AppLimit.fromMap(Map<String, dynamic> m) => AppLimit(
+        package: m['package'] as String,
+        name: m['name'] as String? ?? m['package'] as String,
+        minutes: m['minutes'] as int,
+      );
+
+  Map<String, dynamic> toMap() => {'package': package, 'name': name, 'minutes': minutes};
+}
+
+/// Popular apps with a preset limit. Usage is measured by [packages] on the child
 /// phone; once the limit is used up, [domains] are blocked by the DNS filter until
 /// midnight, which stops the app and its website in the browser.
 class LimitPreset {

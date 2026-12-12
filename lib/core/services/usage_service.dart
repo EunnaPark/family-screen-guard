@@ -30,6 +30,7 @@ class UsageService {
       // Firestore field names can't hold dots reliably; keep the real name separately.
       apps[(a['package'] as String).replaceAll('.', '_')] = {
         'name': a['name'],
+        'package': a['package'],
         'minutes': minutes,
       };
       total += minutes;

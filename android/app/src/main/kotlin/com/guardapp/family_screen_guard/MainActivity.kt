@@ -13,10 +13,13 @@ class MainActivity : FlutterActivity() {
         private const val CHANNEL = "com.guardapp.family_screen_guard/vpn"
         private const val USAGE_CHANNEL = "com.guardapp.family_screen_guard/usage"
         private const val GUARD_CHANNEL = "com.guardapp.family_screen_guard/guard"
+        private const val SETUP_CHANNEL = "com.guardapp.family_screen_guard/setup"
+        private const val VPN_CONSENT_CODE = 102
         private const val VPN_REQUEST_CODE = 100
     }
 
     private var pendingResult: MethodChannel.Result? = null
+    private var pendingConsent: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -83,6 +86,29 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
+        // Setup checklist: permission status and one-tap requests.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SETUP_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "hasVpnPermission" -> result.success(VpnService.prepare(this) == null)
+                    "requestVpnPermission" -> {
+                        val intent = VpnService.prepare(this)
+                        if (intent == null) {
+                            result.success(true)
+                        } else {
+                            pendingConsent?.success(false)
+                            pendingConsent = result
+                            startActivityForResult(intent, VPN_CONSENT_CODE)
+                        }
+                    }
+                    "notificationsEnabled" -> result.success(
+                        getSystemService(android.app.NotificationManager::class.java)
+                            .areNotificationsEnabled()
+                    )
+                    else -> result.notImplemented()
+                }
+            }
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, USAGE_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -125,6 +151,11 @@ class MainActivity : FlutterActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == VPN_CONSENT_CODE) {
+            pendingConsent?.success(resultCode == Activity.RESULT_OK)
+            pendingConsent = null
+            return
+        }
         if (requestCode == VPN_REQUEST_CODE) {
             if (resultCode == Activity.RESULT_OK) {
                 launchVpnService()

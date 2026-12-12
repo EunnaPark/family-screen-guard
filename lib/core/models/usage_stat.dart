@@ -4,17 +4,22 @@ class AppUsage {
   final String appId;
   final String appName;
   final int minutes;
+  /// Real package name ([appId] has dots replaced by underscores).
+  final String package;
 
   const AppUsage({
     required this.appId,
     required this.appName,
     required this.minutes,
+    required this.package,
   });
 
   factory AppUsage.fromMap(String id, Map<String, dynamic> m) => AppUsage(
         appId: id,
         appName: m['name'] as String? ?? id,
         minutes: m['minutes'] as int? ?? 0,
+        // Older reports had no package field; underscores are rare in package names.
+        package: m['package'] as String? ?? id.replaceAll('_', '.'),
       );
 }
 

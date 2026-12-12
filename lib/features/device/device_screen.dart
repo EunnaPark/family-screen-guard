@@ -556,10 +556,31 @@ class _UsageTab extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
     final usage = ref.watch(todayUsageProvider(deviceId)).valueOrNull;
     final rules = ref.watch(rulesProvider(deviceId)).valueOrNull;
     final apps = usage?.apps ?? const <AppUsage>[];
     final total = usage?.totalMinutes ?? 0;
+    final appLimits = rules?.appLimits ?? const <AppLimit>[];
+    final fs = ref.read(firestoreServiceProvider);
+
+    Future<void> save(Future<void> Function() write) async {
+      try {
+        await write();
+      } catch (e) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed: $e')));
+        }
+      }
+    }
+
+    Future<void> setAppLimit(String package, String name, int? minutes) =>
+        save(() => fs.setAppLimit(deviceId, appLimits,
+            package: package, name: name, minutes: minutes));
+
+    int usedBy(Iterable<String> packages) => apps
+        .where((a) => packages.contains(a.package))
+        .fold(0, (sum, a) => sum + a.minutes);
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -567,17 +588,24 @@ class _UsageTab extends ConsumerWidget {
         const Text('Daily Limits', style: TextStyle(fontWeight: FontWeight.bold)),
         const SizedBox(height: 4),
         Text(
-          'When the time is used up, the app and its website are blocked until midnight.',
-          style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
+          'When the time is used up, the app loses internet until midnight. '
+          'Add any app with the ⏱ button in the list below.',
+          style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
         ),
         const SizedBox(height: 8),
         for (final MapEntry(key: id, value: preset) in limitPresets.entries)
           _LimitTile(
-            deviceId: deviceId,
-            presetId: id,
-            preset: preset,
+            name: preset.name,
             limit: rules?.dailyLimits[id],
-            usedMinutes: _usedMinutes(apps, preset),
+            usedMinutes: usedBy(preset.packages),
+            onChanged: (m) => save(() => fs.setDailyLimit(deviceId, id, m)),
+          ),
+        for (final l in appLimits)
+          _LimitTile(
+            name: l.name,
+            limit: l.minutes,
+            usedMinutes: usedBy([l.package]),
+            onChanged: (m) => setAppLimit(l.package, l.name, m),
           ),
         const Divider(height: 32),
         if (apps.isEmpty)
@@ -595,22 +623,45 @@ class _UsageTab extends ConsumerWidget {
           for (final app in apps)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              child: Row(
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(app.appName, style: const TextStyle(fontWeight: FontWeight.w500)),
-                      Text('${app.minutes}m',
-                          style: const TextStyle(fontWeight: FontWeight.w600)),
-                    ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Flexible(
+                              child: Text(app.appName,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontWeight: FontWeight.w500)),
+                            ),
+                            Text('${app.minutes}m',
+                                style: const TextStyle(fontWeight: FontWeight.w600)),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        LinearProgressIndicator(
+                          value: total > 0 ? app.minutes / total : 0,
+                          borderRadius: BorderRadius.circular(4),
+                          minHeight: 6,
+                        ),
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: 4),
-                  LinearProgressIndicator(
-                    value: total > 0 ? app.minutes / total : 0,
-                    borderRadius: BorderRadius.circular(4),
-                    minHeight: 6,
+                  IconButton(
+                    icon: const Icon(Icons.timer_outlined),
+                    tooltip: 'Set daily limit',
+                    onPressed: () async {
+                      final current = appLimits
+                          .where((l) => l.package == app.package)
+                          .firstOrNull
+                          ?.minutes;
+                      final choice = await _pickLimit(context, app.appName, current);
+                      if (choice == null) return;
+                      await setAppLimit(app.package, app.appName, choice.minutes);
+                    },
                   ),
                 ],
               ),
@@ -619,31 +670,51 @@ class _UsageTab extends ConsumerWidget {
       ],
     );
   }
-
-  // Usage docs key apps by package name with dots replaced by underscores.
-  static int _usedMinutes(List<AppUsage> apps, LimitPreset preset) {
-    final ids = {for (final p in preset.packages) p.replaceAll('.', '_')};
-    return apps.where((a) => ids.contains(a.appId)).fold(0, (sum, a) => sum + a.minutes);
-  }
 }
 
-class _LimitTile extends ConsumerWidget {
+/// Wraps the picked value so "No limit" (null minutes) differs from a dismissed dialog.
+typedef _LimitChoice = ({int? minutes});
+
+Future<_LimitChoice?> _pickLimit(BuildContext context, String appName, int? current) {
+  return showDialog<_LimitChoice>(
+    context: context,
+    builder: (context) => SimpleDialog(
+      title: Text('Daily limit for $appName'),
+      children: [
+        for (final m in [null, ...limitChoices])
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, (minutes: m)),
+            child: Row(
+              children: [
+                Icon(
+                  m == current ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+                  size: 20,
+                ),
+                const SizedBox(width: 12),
+                Text(m == null ? 'No limit' : '${formatMinutes(m)} / day'),
+              ],
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+class _LimitTile extends StatelessWidget {
   const _LimitTile({
-    required this.deviceId,
-    required this.presetId,
-    required this.preset,
+    required this.name,
     required this.limit,
     required this.usedMinutes,
+    required this.onChanged,
   });
 
-  final String deviceId;
-  final String presetId;
-  final LimitPreset preset;
+  final String name;
   final int? limit;
   final int usedMinutes;
+  final ValueChanged<int?> onChanged;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final limit = this.limit;
     final reached = limit != null && usedMinutes >= limit;
@@ -658,7 +729,7 @@ class _LimitTile extends ConsumerWidget {
             Row(
               children: [
                 Expanded(
-                  child: Text(preset.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                  child: Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
                 ),
                 DropdownButton<int?>(
                   value: limit,
@@ -668,16 +739,7 @@ class _LimitTile extends ConsumerWidget {
                     for (final m in {...limitChoices, if (limit != null) limit}.toList()..sort())
                       DropdownMenuItem<int?>(value: m, child: Text('${formatMinutes(m)} / day')),
                   ],
-                  onChanged: (m) async {
-                    try {
-                      await ref.read(firestoreServiceProvider).setDailyLimit(deviceId, presetId, m);
-                    } catch (e) {
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context)
-                            .showSnackBar(SnackBar(content: Text('Failed: $e')));
-                      }
-                    }
-                  },
+                  onChanged: onChanged,
                 ),
               ],
             ),
@@ -691,7 +753,7 @@ class _LimitTile extends ConsumerWidget {
               const SizedBox(height: 4),
               Text(
                 reached
-                    ? 'Time is up — blocked until midnight (${formatMinutes(usedMinutes)} used)'
+                    ? 'Time is up — offline until midnight (${formatMinutes(usedMinutes)} used)'
                     : '${formatMinutes(usedMinutes)} of ${formatMinutes(limit)} used today',
                 style: TextStyle(
                   fontSize: 12,
