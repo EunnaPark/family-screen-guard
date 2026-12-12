@@ -10,13 +10,18 @@ A Flutter app for parents to monitor and manage their child's screen time.
   Choosing Allowed removes the rule. The child phone checks usage every minute; once a limit is
   used up (or right away for Blocked), every DNS lookup from that app fails (Android 10+,
   identified by the app's uid), so it goes offline until midnight. YouTube, TikTok and Instagram
-  are presets that also block their websites in the browser. Limits need usage access on the
+  are presets that also block their websites in the browser. **Web browsers (all)** limits every
+  browser on the phone with one shared time, including browsers installed later. Limits need usage access on the
   child phone. Presets live in `lib/core/models/app_limits.dart`
 - **Websites** (Block tab, advanced): block any domain (a pasted link like
   `https://www.example.com/page` is trimmed to `example.com`; adding one turns website blocking on); a preset app's site (youtube.com) also
   shows that app as Blocked under Apps, and changing the app's rule removes the site, so the two
   never disagree. The Usage tab only shows usage, with each
   app's rule next to it
+- **Bypass protection**: while the filter runs, encrypted-DNS services (Chrome "Secure DNS",
+  Android "Private DNS", Firefox DoH) are refused so they can't route around blocks, and DNS
+  answers are cached briefly (not at all while an app is cut off) so a blocked app can't reuse
+  another app's lookup. Advanced (device-owner) protection also locks the Private DNS setting
 - **Setup checklist** on the child phone: one button walks through the filter (VPN), usage access,
   notifications and uninstall protection
 - **Child App** (Android): Managed device that respects parent settings

@@ -15,12 +15,14 @@ object DeviceGuard {
     private const val TAG = "DeviceGuard"
     private const val PREFS = "device_guard"
 
-    private val RESTRICTIONS = listOf(
+    private val RESTRICTIONS = listOfNotNull(
         UserManager.DISALLOW_CONFIG_VPN,       // can't switch the filter's VPN off in Settings
         UserManager.DISALLOW_FACTORY_RESET,    // can't wipe the phone from Settings
         UserManager.DISALLOW_SAFE_BOOT,        // safe mode would disable the app
         UserManager.DISALLOW_ADD_USER,         // a second user would be unfiltered
         UserManager.DISALLOW_CONFIG_DATE_TIME, // moving the clock would dodge bedtime
+        // Private DNS would send lookups past the filter.
+        if (Build.VERSION.SDK_INT >= 29) UserManager.DISALLOW_CONFIG_PRIVATE_DNS else null,
     )
 
     private fun dpm(context: Context) =
@@ -67,6 +69,14 @@ object DeviceGuard {
         dpm.setUninstallBlocked(admin, context.packageName, true)
         RESTRICTIONS.forEach { dpm.addUserRestriction(admin, it) }
         requireAutoTime(dpm, admin, true)
+        if (Build.VERSION.SDK_INT >= 29) {
+            try {
+                // "Automatic": uses the filter's DNS; a custom Private DNS host is dropped.
+                dpm.setGlobalPrivateDnsModeOpportunistic(admin)
+            } catch (e: Exception) {
+                Log.w(TAG, "Private DNS not reset: ${e.message}")
+            }
+        }
         // Always-on VPN: Android starts the filter at boot and restarts it if it dies.
         // Lockdown stays off so the phone never loses internet if the filter fails.
         try {

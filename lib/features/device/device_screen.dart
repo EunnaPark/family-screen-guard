@@ -163,7 +163,7 @@ class _AppsSection extends ConsumerWidget {
         if (_presetRule(rules, id) case final rule?)
           _AppRuleTile(
             name: preset.name,
-            note: 'App and website',
+            note: preset.note,
             rule: rule,
             usedMinutes: usedBy(preset.packages),
             onChanged: (m) => setPreset(id, m),
@@ -273,7 +273,11 @@ class _AppPickerDialogState extends State<_AppPickerDialog> {
       for (final a in others)
         if (!presetPackages.contains(a.package) && !taken.contains(a.package))
           (presetId: null, package: a.package, name: a.name),
-    ].where((c) => c.name.toLowerCase().contains(_query.toLowerCase())).toList();
+    ].where((c) {
+      final q = _query.toLowerCase();
+      final note = c.presetId == null ? '' : limitPresets[c.presetId]!.note;
+      return c.name.toLowerCase().contains(q) || note.toLowerCase().contains(q);
+    }).toList();
 
     return AlertDialog(
       title: const Text('Add app'),
@@ -311,7 +315,9 @@ class _AppPickerDialogState extends State<_AppPickerDialog> {
                               ? Icons.star_rounded
                               : Icons.apps_rounded),
                           title: Text(c.name),
-                          subtitle: c.presetId != null ? const Text('App and website') : null,
+                          subtitle: c.presetId != null
+                              ? Text(limitPresets[c.presetId]!.note)
+                              : null,
                           onTap: () => Navigator.pop(context, c),
                         );
                       },

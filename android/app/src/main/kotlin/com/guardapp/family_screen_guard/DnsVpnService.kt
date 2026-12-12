@@ -56,6 +56,30 @@ class DnsVpnService : VpnService() {
         )
         @Volatile var limits: List<AppLimit> = emptyList()
         /** Domains of apps whose limit is used up today. */
+        const val BROWSERS_MARKER = "@browsers"
+
+        /**
+         * Encrypted-DNS services. A browser's "Secure DNS" or Android's "Private DNS" would
+         * send lookups straight to them, past this filter, so every block and limit would
+         * stop working. Their names are refused here, so turning those settings on just
+         * breaks the internet instead. use-application-dns.net is Firefox's signal: a
+         * refusal makes Firefox switch its own encrypted DNS off.
+         */
+        val DNS_BYPASS: Set<String> = setOf(
+            "use-application-dns.net",
+            "dns.google", "dns.google.com", "8888.google", "dns64.dns.google",
+            "cloudflare-dns.com", "one.one.one.one", "1dot1dot1dot1.cloudflare-dns.com",
+            "dns.quad9.net", "dns9.quad9.net", "dns10.quad9.net", "dns11.quad9.net",
+            "doh.opendns.com", "dns.opendns.com", "doh.familyshield.opendns.com",
+            "dns.umbrella.com", "adguard-dns.com", "adguard-dns.io", "dns.adguard.com",
+            "nextdns.io", "cleanbrowsing.org", "controld.com", "dns.sb",
+            "mullvad.net", "dns0.eu", "wikimedia-dns.org", "canadianshield.cira.ca",
+            "dns.alidns.com", "doh.pub", "dot.pub", "doh.360.cn", "dns.twnic.tw",
+            "public.dns.iij.jp", "doh.libredns.gr", "ordns.he.net", "doh.xfinity.com",
+            "dns.switch.ch", "dns.digitale-gesellschaft.ch", "dns.njal.la",
+            "doh.ffmuc.net", "dns.brahma.world", "family.dns.mullvad.net",
+        )
+
         @Volatile var limitBlocked: Set<String> = emptySet()
         /** Apps (by uid) whose limit is used up today: all their lookups fail, so they go offline. */
         @Volatile var limitBlockedUids: Set<Int> = emptySet()
@@ -117,15 +141,20 @@ class DnsVpnService : VpnService() {
                 } else null
             val blocked = HashSet<String>()
             val blockedUids = HashSet<Int>()
+            val browsers by lazy { UsageReader.browserPackages(context) }
             for (limit in current) {
+                // "@browsers" means every browser installed now, not just the known ones.
+                val packages = limit.packages
+                    .flatMap { if (it == BROWSERS_MARKER) browsers else listOf(it) }
+                    .distinct()
                 val reached = when {
                     limit.minutes <= 0 -> true
                     used == null -> false
-                    else -> limit.packages.sumOf { used[it] ?: 0 } >= limit.minutes
+                    else -> packages.sumOf { used[it] ?: 0 } >= limit.minutes
                 }
                 if (reached) {
                     blocked.addAll(limit.domains)
-                    for (pkg in limit.packages) {
+                    for (pkg in packages) {
                         try {
                             blockedUids.add(context.packageManager.getApplicationInfo(pkg, 0).uid)
                         } catch (e: Exception) {
@@ -356,7 +385,7 @@ class DnsVpnService : VpnService() {
         fun matches(set: Set<String>) = set.any { blocked ->
             lower == blocked || lower.endsWith(".$blocked")
         }
-        return matches(blocklist) || matches(limitBlocked)
+        return matches(DNS_BYPASS) || matches(blocklist) || matches(limitBlocked)
     }
 
     private fun forwardDnsQuery(
@@ -376,7 +405,7 @@ class DnsVpnService : VpnService() {
                     val respBuffer = ByteArray(4096)
                     val recvPacket = DatagramPacket(respBuffer, respBuffer.size)
                     socket.receive(recvPacket)
-                    val dnsResponse = respBuffer.copyOf(recvPacket.length)
+                    val dnsResponse = cacheSafe(respBuffer.copyOf(recvPacket.length))
                     return buildResponse(originalPacket, dnsResponse, clientPort, ipHeaderLen, nxdomain = false)
                 }
             } catch (e: Exception) {
@@ -384,6 +413,17 @@ class DnsVpnService : VpnService() {
             }
         }
         return null
+    }
+
+    /**
+     * While an app is cut off, answers aren't cached at all, so the blocked app can't reuse
+     * another app's lookup; while limits are only counting, they're cached briefly so a
+     * block takes effect within a minute.
+     */
+    private fun cacheSafe(dns: ByteArray): ByteArray = when {
+        limitBlockedUids.isNotEmpty() -> DnsTtl.clamp(dns, 0)
+        limits.isNotEmpty() -> DnsTtl.clamp(dns, 60)
+        else -> dns
     }
 
     private fun buildResponse(

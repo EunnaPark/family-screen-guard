@@ -5,6 +5,7 @@ import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Process
 import android.provider.Settings
@@ -52,6 +53,19 @@ object UsageReader {
             .distinctBy { it.first }
             .sortedBy { it.second.lowercase() }
             .map { mapOf("package" to it.first, "name" to it.second) }
+    }
+
+    /** Every app that can open web pages (Chrome, Samsung Internet, Whale, ...). */
+    fun browserPackages(context: Context): List<String> {
+        val pm = context.packageManager
+        val web = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://example.com"))
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+        @Suppress("DEPRECATION")
+        val flags = if (android.os.Build.VERSION.SDK_INT >= 23) PackageManager.MATCH_ALL else 0
+        return pm.queryIntentActivities(web, flags)
+            .map { it.activityInfo.packageName }
+            .filter { it != context.packageName }
+            .distinct()
     }
 
     /** Foreground minutes per package since local midnight (no filtering). */

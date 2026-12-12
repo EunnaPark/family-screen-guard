@@ -43,4 +43,12 @@ void main() {
     expect(presetBlockedBy('com'), isNull);
     expect(presetBlockedBy('notyoutube.com'), isNull);
   });
+
+  test('browsers preset covers known browsers and has no website', () {
+    expect(presetIdForPackage('com.android.chrome'), 'browsers');
+    expect(presetIdForPackage('com.sec.android.app.sbrowser'), 'browsers');
+    expect(limitPresets['browsers']!.packages, contains(allBrowsersMarker));
+    expect(limitPresets['browsers']!.mainDomain, isNull);
+    expect(expandBlocklist(['example.com']), ['example.com']);
+  });
 }

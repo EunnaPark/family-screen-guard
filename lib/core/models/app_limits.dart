@@ -24,23 +24,33 @@ class LimitPreset {
     required this.name,
     required this.packages,
     required this.domains,
+    this.note = 'App and website',
   });
 
   final String name;
   final List<String> packages;
   final List<String> domains;
 
+  /// Shown under the name (and searched) in the parent's app list.
+  final String note;
+
   /// The site's own domain (first in [domains]); blocking it on the Block tab blocks
-  /// the whole app.
-  String get mainDomain => domains.first;
+  /// the whole app. Null for presets without a website, like browsers.
+  String? get mainDomain => domains.isEmpty ? null : domains.first;
 }
+
+/// In a limit's package list, stands for every browser on the child phone; the phone
+/// expands it, so browsers installed later are covered too.
+const allBrowsersMarker = '@browsers';
 
 /// The preset that [domain] (a Block-tab entry) blocks outright, e.g. 'tiktok.com'.
 LimitPreset? presetBlockedBy(String domain) {
   final d = domain.toLowerCase();
   for (final p in limitPresets.values) {
     // The site itself or one of its subdomains (m.youtube.com), never a parent like 'com'.
-    if (d == p.mainDomain || d.endsWith('.${p.mainDomain}')) return p;
+    final main = p.mainDomain;
+    if (main == null) continue;
+    if (d == main || d.endsWith('.$main')) return p;
   }
   return null;
 }
@@ -84,6 +94,27 @@ String? presetIdForPackage(String package) => limitPresets.entries
 
 /// Keyed by the id stored in `config/rules.dailyLimits`.
 const limitPresets = <String, LimitPreset>{
+  'browsers': LimitPreset(
+    name: 'Web browsers (all)',
+    note: 'Chrome, Samsung Internet, Whale, Firefox… one shared time',
+    packages: [
+      allBrowsersMarker,
+      // Known ones, so they show this rule in the usage list; the phone finds the rest.
+      'com.android.chrome',
+      'com.sec.android.app.sbrowser',
+      'com.naver.whale',
+      'org.mozilla.firefox',
+      'org.mozilla.focus',
+      'com.microsoft.emmx',
+      'com.opera.browser',
+      'com.opera.mini.native',
+      'com.brave.browser',
+      'com.duckduckgo.mobile.android',
+      'com.vivaldi.browser',
+      'com.kiwibrowser.browser',
+    ],
+    domains: [],
+  ),
   'youtube': LimitPreset(
     name: 'YouTube',
     packages: [
