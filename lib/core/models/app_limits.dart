@@ -29,7 +29,39 @@ class LimitPreset {
   final String name;
   final List<String> packages;
   final List<String> domains;
+
+  /// The site's own domain (first in [domains]); blocking it on the Block tab blocks
+  /// the whole app.
+  String get mainDomain => domains.first;
 }
+
+/// The preset that [domain] (a Block-tab entry) blocks outright, e.g. 'tiktok.com'.
+LimitPreset? presetBlockedBy(String domain) {
+  final d = domain.toLowerCase();
+  for (final p in limitPresets.values) {
+    if (p.mainDomain == d || p.mainDomain.endsWith('.$d')) return p;
+  }
+  return null;
+}
+
+/// Block-tab entries plus, for a known app's site (e.g. tiktok.com), all of that app's
+/// domains: the app itself mostly talks to others (tiktokv.com, tiktokcdn.com, ...).
+List<String> expandBlocklist(List<String> blocked) => {
+      for (final d in blocked) ...[d, ...?presetBlockedBy(d)?.domains],
+    }.toList();
+
+/// Whether [preset] is blocked all day by the Block tab (filter on and its site listed).
+bool presetBlockedAllDay(LimitPreset preset, {
+  required bool filterEnabled,
+  required List<String> blockedDomains,
+}) =>
+    filterEnabled && blockedDomains.any((d) => presetBlockedBy(d) == preset);
+
+/// The preset id for an app package, e.g. 'youtube' for com.google.android.youtube.
+String? presetIdForPackage(String package) => limitPresets.entries
+    .where((e) => e.value.packages.contains(package))
+    .firstOrNull
+    ?.key;
 
 /// Keyed by the id stored in `config/rules.dailyLimits`.
 const limitPresets = <String, LimitPreset>{

@@ -160,8 +160,9 @@ class RulesSyncService {
     // Time limits are enforced by the filter too, so it runs while any is set.
     final shouldRun =
         rules.filterEnabled || rules.bedtime.enabled || limits.isNotEmpty;
-    final blocklist =
-        rules.filterEnabled ? rules.blockedDomains : const <String>[];
+    final blocklist = rules.filterEnabled
+        ? expandBlocklist(rules.blockedDomains)
+        : const <String>[];
 
     try {
       final isRunning = await vpnService.isRunning();

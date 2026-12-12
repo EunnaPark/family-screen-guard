@@ -122,9 +122,13 @@ class _BlocklistTab extends ConsumerWidget {
                         );
                       }
                       final domain = rules.blockedDomains[i - 1];
+                      final app = presetBlockedBy(domain);
                       return ListTile(
                         leading: const Icon(Icons.block_rounded, color: Colors.red),
                         title: Text(domain),
+                        subtitle: app == null
+                            ? null
+                            : Text('Also blocks the ${app.name} app'),
                         trailing: IconButton(
                           icon: const Icon(Icons.delete_outline),
                           onPressed: () => ref
@@ -598,6 +602,10 @@ class _UsageTab extends ConsumerWidget {
             name: preset.name,
             limit: rules?.dailyLimits[id],
             usedMinutes: usedBy(preset.packages),
+            blockedAllDay: rules != null &&
+                presetBlockedAllDay(preset,
+                    filterEnabled: rules.filterEnabled,
+                    blockedDomains: rules.blockedDomains),
             onChanged: (m) => save(() => fs.setDailyLimit(deviceId, id, m)),
           ),
         for (final l in appLimits)
@@ -654,13 +662,22 @@ class _UsageTab extends ConsumerWidget {
                     icon: const Icon(Icons.timer_outlined),
                     tooltip: 'Set daily limit',
                     onPressed: () async {
-                      final current = appLimits
-                          .where((l) => l.package == app.package)
-                          .firstOrNull
-                          ?.minutes;
+                      // Known apps (YouTube, ...) use their preset, so they never
+                      // show up twice under Daily Limits.
+                      final presetId = presetIdForPackage(app.package);
+                      final current = presetId != null
+                          ? rules?.dailyLimits[presetId]
+                          : appLimits
+                              .where((l) => l.package == app.package)
+                              .firstOrNull
+                              ?.minutes;
                       final choice = await _pickLimit(context, app.appName, current);
                       if (choice == null) return;
-                      await setAppLimit(app.package, app.appName, choice.minutes);
+                      if (presetId != null) {
+                        await save(() => fs.setDailyLimit(deviceId, presetId, choice.minutes));
+                      } else {
+                        await setAppLimit(app.package, app.appName, choice.minutes);
+                      }
                     },
                   ),
                 ],
@@ -706,12 +723,15 @@ class _LimitTile extends StatelessWidget {
     required this.limit,
     required this.usedMinutes,
     required this.onChanged,
+    this.blockedAllDay = false,
   });
 
   final String name;
   final int? limit;
   final int usedMinutes;
   final ValueChanged<int?> onChanged;
+  /// Blocked outright on the Block tab, so a time limit doesn't apply.
+  final bool blockedAllDay;
 
   @override
   Widget build(BuildContext context) {
@@ -731,19 +751,30 @@ class _LimitTile extends StatelessWidget {
                 Expanded(
                   child: Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
                 ),
-                DropdownButton<int?>(
-                  value: limit,
-                  underline: const SizedBox.shrink(),
-                  items: [
-                    const DropdownMenuItem<int?>(value: null, child: Text('No limit')),
-                    for (final m in {...limitChoices, if (limit != null) limit}.toList()..sort())
-                      DropdownMenuItem<int?>(value: m, child: Text('${formatMinutes(m)} / day')),
-                  ],
-                  onChanged: onChanged,
-                ),
+                if (blockedAllDay)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+                    child: Text('Blocked', style: TextStyle(color: scheme.error)),
+                  )
+                else
+                  DropdownButton<int?>(
+                    value: limit,
+                    underline: const SizedBox.shrink(),
+                    items: [
+                      const DropdownMenuItem<int?>(value: null, child: Text('No limit')),
+                      for (final m in {...limitChoices, if (limit != null) limit}.toList()..sort())
+                        DropdownMenuItem<int?>(value: m, child: Text('${formatMinutes(m)} / day')),
+                    ],
+                    onChanged: onChanged,
+                  ),
               ],
             ),
-            if (limit != null) ...[
+            if (blockedAllDay)
+              Text(
+                'Blocked all day on the Block tab — remove it there to use a time limit instead.',
+                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+              )
+            else if (limit != null) ...[
               LinearProgressIndicator(
                 value: (usedMinutes / limit).clamp(0.0, 1.0),
                 color: reached ? scheme.error : null,
