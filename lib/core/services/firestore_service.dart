@@ -31,6 +31,12 @@ final todayUsageProvider = StreamProvider.autoDispose.family<DailyUsage?, String
   (ref, deviceId) => ref.watch(firestoreServiceProvider).todayUsageStream(deviceId),
 );
 
+/// Apps installed on the child's phone (empty until the phone reports them).
+final installedAppsProvider =
+    StreamProvider.autoDispose.family<List<InstalledApp>, String>(
+  (ref, deviceId) => ref.watch(firestoreServiceProvider).installedAppsStream(deviceId),
+);
+
 final notificationSettingsProvider =
     StreamProvider.autoDispose.family<NotificationSettings, String>(
   (ref, deviceId) =>
@@ -89,7 +95,7 @@ class FirestoreService {
     await device.collection('config').doc('rules').delete();
 
     final batch = _db.batch();
-    for (final name in const ['config', 'usageStats', 'alerts']) {
+    for (final name in const ['config', 'usageStats', 'alerts', 'deviceInfo']) {
       final docs = await device.collection(name).get();
       for (final doc in docs.docs) {
         batch.delete(doc.reference);
@@ -126,11 +132,30 @@ class FirestoreService {
         SetOptions(merge: true),
       );
 
-  /// [minutes] null removes the limit.
-  Future<void> setDailyLimit(String deviceId, String presetId, int? minutes) =>
+  Stream<List<InstalledApp>> installedAppsStream(String deviceId) => _devicesCol
+      .doc(deviceId)
+      .collection('deviceInfo')
+      .doc('apps')
+      .snapshots()
+      .map((s) => [
+            for (final m in (s.data()?['apps'] as List? ?? const []))
+              InstalledApp.fromMap(Map<String, dynamic>.from(m as Map)),
+          ]);
+
+  /// Rule for a preset app: [minutes] null = allowed, 0 = blocked, else a daily limit.
+  /// [replacesDomains]: Block-tab entries that blocked this app before; they're removed
+  /// so the app's select box is the only place that controls it.
+  Future<void> setDailyLimit(
+    String deviceId,
+    String presetId,
+    int? minutes, {
+    List<String> replacesDomains = const [],
+  }) =>
       _devicesCol.doc(deviceId).collection('config').doc('rules').set(
         {
           'dailyLimits': {presetId: minutes ?? FieldValue.delete()},
+          if (replacesDomains.isNotEmpty)
+            'blockedDomains': FieldValue.arrayRemove(replacesDomains),
         },
         SetOptions(merge: true),
       );

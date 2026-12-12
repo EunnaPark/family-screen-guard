@@ -105,5 +105,28 @@ const limitPresets = <String, LimitPreset>{
 /// Limit choices offered to the parent, in minutes.
 const limitChoices = [15, 30, 45, 60, 90, 120, 180];
 
+/// An app rule of 0 minutes blocks the app all day.
+const blockedAllDayMinutes = 0;
+
+/// Label for an app rule: null = allowed, 0 = blocked, otherwise a daily limit.
+String ruleLabel(int? minutes) => switch (minutes) {
+      null => 'Allowed',
+      blockedAllDayMinutes => 'Blocked',
+      final m => '${formatMinutes(m)} / day',
+    };
+
+/// An app on the child's home screen, reported so the parent can pick it.
+class InstalledApp {
+  const InstalledApp({required this.package, required this.name});
+
+  final String package;
+  final String name;
+
+  factory InstalledApp.fromMap(Map<String, dynamic> m) => InstalledApp(
+        package: m['package'] as String,
+        name: m['name'] as String? ?? m['package'] as String,
+      );
+}
+
 String formatMinutes(int m) =>
     m >= 60 ? (m % 60 == 0 ? '${m ~/ 60}h' : '${m ~/ 60}h ${m % 60}m') : '${m}m';

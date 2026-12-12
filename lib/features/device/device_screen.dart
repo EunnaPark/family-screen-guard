@@ -84,74 +84,318 @@ class _BlocklistTab extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final rulesAsync = ref.watch(
-      rulesProvider(deviceId),
-    );
+    final rulesAsync = ref.watch(rulesProvider(deviceId));
 
     return rulesAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Center(child: Text('$e')),
-      data: (rules) => Column(
+      data: (rules) => ListView(
         children: [
           _WarningBanner(deviceId: deviceId, rules: rules),
-          _VpnToggle(deviceId: deviceId, rules: rules),
-          const Divider(height: 1),
           _ProtectionToggle(deviceId: deviceId, rules: rules),
           const Divider(height: 1),
-          Expanded(
-            child: rules.blockedDomains.isEmpty
-                ? _EmptyBlocklist(onAdd: () => _showAddDialog(context, ref))
-                : ListView.builder(
-                    itemCount: rules.blockedDomains.length + 1,
-                    itemBuilder: (ctx, i) {
-                      if (i == 0) {
-                        return Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text('Blocked Domains (${rules.blockedDomains.length})',
-                                  style: const TextStyle(fontWeight: FontWeight.bold)),
-                              TextButton.icon(
-                                onPressed: () => _showAddDialog(context, ref),
-                                icon: const Icon(Icons.add, size: 16),
-                                label: const Text('Add'),
-                              ),
-                            ],
-                          ),
-                        );
-                      }
-                      final domain = rules.blockedDomains[i - 1];
-                      final app = presetBlockedBy(domain);
-                      return ListTile(
-                        leading: const Icon(Icons.block_rounded, color: Colors.red),
-                        title: Text(domain),
-                        subtitle: app == null
-                            ? null
-                            : Text('Also blocks the ${app.name} app'),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.delete_outline),
-                          onPressed: () => ref
-                              .read(firestoreServiceProvider)
-                              .removeBlockedDomain(deviceId, domain),
-                        ),
-                      );
-                    },
-                  ),
-          ),
+          _AppsSection(deviceId: deviceId, rules: rules),
+          const Divider(height: 1),
+          _WebsitesSection(deviceId: deviceId, rules: rules),
         ],
       ),
     );
   }
+}
 
-  void _showAddDialog(BuildContext context, WidgetRef ref) {
-    showDialog(
-      context: context,
-      builder: (_) => _AddDomainDialog(
-        onAdd: (domain) => ref
-            .read(firestoreServiceProvider)
-            .addBlockedDomain(deviceId, domain),
+/// Shows a snackbar instead of failing silently.
+Future<void> _save(BuildContext context, Future<void> Function() write) async {
+  try {
+    await write();
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed: $e')));
+    }
+  }
+}
+
+/// The rule for an app package (null = allowed, 0 = blocked, else daily minutes),
+/// whether it comes from a preset, an old Block-tab site entry, or a custom app rule.
+int? _ruleForPackage(DeviceRules rules, String package) {
+  final presetId = presetIdForPackage(package);
+  if (presetId != null) return _presetRule(rules, presetId);
+  return rules.appLimits.where((l) => l.package == package).firstOrNull?.minutes;
+}
+
+int? _presetRule(DeviceRules rules, String presetId) =>
+    rules.dailyLimits[presetId] ??
+    (presetBlockedAllDay(limitPresets[presetId]!,
+            filterEnabled: rules.filterEnabled, blockedDomains: rules.blockedDomains)
+        ? blockedAllDayMinutes
+        : null);
+
+/// Block-tab site entries that cover a preset app (e.g. tiktok.com for TikTok).
+List<String> _presetSites(DeviceRules rules, String presetId) => [
+      for (final d in rules.blockedDomains)
+        if (presetBlockedBy(d) == limitPresets[presetId]) d,
+    ];
+
+class _AppsSection extends ConsumerWidget {
+  const _AppsSection({required this.deviceId, required this.rules});
+  final String deviceId;
+  final DeviceRules rules;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
+    final apps = ref.watch(todayUsageProvider(deviceId)).valueOrNull?.apps ?? const <AppUsage>[];
+    final installed = ref.watch(installedAppsProvider(deviceId)).valueOrNull ?? const [];
+    final fs = ref.read(firestoreServiceProvider);
+
+    int usedBy(Iterable<String> packages) => apps
+        .where((a) => packages.contains(a.package))
+        .fold(0, (sum, a) => sum + a.minutes);
+
+    Future<void> setPreset(String id, int? minutes) => _save(context,
+        () => fs.setDailyLimit(deviceId, id, minutes, replacesDomains: _presetSites(rules, id)));
+
+    Future<void> setApp(String package, String name, int? minutes) => _save(context,
+        () => fs.setAppLimit(deviceId, rules.appLimits,
+            package: package, name: name, minutes: minutes));
+
+    final tiles = [
+      for (final MapEntry(key: id, value: preset) in limitPresets.entries)
+        if (_presetRule(rules, id) case final rule?)
+          _AppRuleTile(
+            name: preset.name,
+            note: 'App and website',
+            rule: rule,
+            usedMinutes: usedBy(preset.packages),
+            onChanged: (m) => setPreset(id, m),
+          ),
+      for (final l in rules.appLimits)
+        _AppRuleTile(
+          name: l.name,
+          rule: l.minutes,
+          usedMinutes: usedBy([l.package]),
+          onChanged: (m) => setApp(l.package, l.name, m),
+        ),
+    ];
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text('Apps', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              ),
+              FilledButton.tonalIcon(
+                onPressed: () async {
+                  final choice = await showDialog<_AppChoice>(
+                    context: context,
+                    builder: (_) => _AppPickerDialog(
+                      rules: rules,
+                      installed: installed,
+                      usedToday: apps,
+                    ),
+                  );
+                  if (choice == null || !context.mounted) return;
+                  final rule = await _pickRule(context, choice.name, null);
+                  if (rule == null || rule.minutes == null) return;
+                  if (choice.presetId case final id?) {
+                    await setPreset(id, rule.minutes);
+                  } else {
+                    await setApp(choice.package!, choice.name, rule.minutes);
+                  }
+                },
+                icon: const Icon(Icons.add),
+                label: const Text('Add app'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Block an app all day, or give it a daily time limit. When the time is used up, '
+            'the app loses internet until midnight.',
+            style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+          ),
+          const SizedBox(height: 8),
+          if (tiles.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Text(
+                'No app rules yet.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: scheme.onSurfaceVariant),
+              ),
+            )
+          else
+            ...tiles,
+        ],
       ),
+    );
+  }
+}
+
+/// A picked app: a preset (YouTube, ...) or any installed app.
+typedef _AppChoice = ({String? presetId, String? package, String name});
+
+/// Lists apps without a rule yet: presets first, then the child's installed apps.
+class _AppPickerDialog extends StatefulWidget {
+  const _AppPickerDialog({
+    required this.rules,
+    required this.installed,
+    required this.usedToday,
+  });
+
+  final DeviceRules rules;
+  final List<InstalledApp> installed;
+  final List<AppUsage> usedToday;
+
+  @override
+  State<_AppPickerDialog> createState() => _AppPickerDialogState();
+}
+
+class _AppPickerDialogState extends State<_AppPickerDialog> {
+  String _query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final rules = widget.rules;
+    final presetPackages = {for (final p in limitPresets.values) ...p.packages};
+    final taken = {for (final l in rules.appLimits) l.package};
+    // Phones on older app versions don't report installed apps; fall back to today's usage.
+    final others = widget.installed.isNotEmpty
+        ? [for (final a in widget.installed) (package: a.package, name: a.name)]
+        : [for (final a in widget.usedToday) (package: a.package, name: a.appName)];
+
+    final choices = <_AppChoice>[
+      for (final MapEntry(key: id, value: p) in limitPresets.entries)
+        if (_presetRule(rules, id) == null) (presetId: id, package: null, name: p.name),
+      for (final a in others)
+        if (!presetPackages.contains(a.package) && !taken.contains(a.package))
+          (presetId: null, package: a.package, name: a.name),
+    ].where((c) => c.name.toLowerCase().contains(_query.toLowerCase())).toList();
+
+    return AlertDialog(
+      title: const Text('Add app'),
+      content: SizedBox(
+        width: 360,
+        height: 420,
+        child: Column(
+          children: [
+            TextField(
+              autofocus: true,
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.search),
+                hintText: 'Search apps',
+                border: OutlineInputBorder(),
+              ),
+              onChanged: (q) => setState(() => _query = q),
+            ),
+            const SizedBox(height: 8),
+            if (widget.installed.isEmpty)
+              Text(
+                "Showing apps used today. The full list appears once the child's phone "
+                'has the latest app version.',
+                style: TextStyle(
+                    fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
+              ),
+            Expanded(
+              child: choices.isEmpty
+                  ? const Center(child: Text('No apps to add'))
+                  : ListView.builder(
+                      itemCount: choices.length,
+                      itemBuilder: (context, i) {
+                        final c = choices[i];
+                        return ListTile(
+                          leading: Icon(c.presetId != null
+                              ? Icons.star_rounded
+                              : Icons.apps_rounded),
+                          title: Text(c.name),
+                          subtitle: c.presetId != null ? const Text('App and website') : null,
+                          onTap: () => Navigator.pop(context, c),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+      ],
+    );
+  }
+}
+
+class _WebsitesSection extends ConsumerWidget {
+  const _WebsitesSection({required this.deviceId, required this.rules});
+  final String deviceId;
+  final DeviceRules rules;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
+    final fs = ref.read(firestoreServiceProvider);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: Row(
+            children: [
+              const Expanded(
+                child:
+                    Text('Websites', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              ),
+              TextButton.icon(
+                onPressed: () => showDialog(
+                  context: context,
+                  builder: (_) => _AddDomainDialog(
+                    onAdd: (domain) async {
+                      // A known app's site is handled by its app rule, so the two can't
+                      // disagree.
+                      final preset = presetBlockedBy(domain);
+                      final id = limitPresets.entries
+                          .where((e) => e.value == preset)
+                          .firstOrNull
+                          ?.key;
+                      if (id != null) {
+                        await fs.setDailyLimit(deviceId, id, blockedAllDayMinutes);
+                      } else {
+                        await fs.addBlockedDomain(deviceId, domain);
+                      }
+                    },
+                  ),
+                ),
+                icon: const Icon(Icons.add, size: 16),
+                label: const Text('Add site'),
+              ),
+            ],
+          ),
+        ),
+        _VpnToggle(deviceId: deviceId, rules: rules),
+        if (rules.blockedDomains.isEmpty)
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text('No websites blocked.',
+                textAlign: TextAlign.center, style: TextStyle(color: scheme.onSurfaceVariant)),
+          )
+        else
+          for (final domain in rules.blockedDomains)
+            ListTile(
+              leading: const Icon(Icons.block_rounded, color: Colors.red),
+              title: Text(domain),
+              subtitle: switch (presetBlockedBy(domain)) {
+                final app? => Text('Also blocks the ${app.name} app'),
+                null => null,
+              },
+              trailing: IconButton(
+                icon: const Icon(Icons.delete_outline),
+                onPressed: () => _save(context, () => fs.removeBlockedDomain(deviceId, domain)),
+              ),
+            ),
+        const SizedBox(height: 16),
+      ],
     );
   }
 }
@@ -187,7 +431,7 @@ class _VpnToggle extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  vpnRunning ? 'DNS Filter Active' : 'DNS Filter Off',
+                  vpnRunning ? 'Website blocking on' : 'Website blocking off',
                   style: TextStyle(
                     fontWeight: FontWeight.w600,
                     color: vpnRunning ? scheme.primary : scheme.onSurface,
@@ -195,8 +439,8 @@ class _VpnToggle extends ConsumerWidget {
                 ),
                 Text(
                   vpnRunning
-                      ? 'Blocking ${rules.blockedDomains.length} domain(s) on the child\'s phone'
-                      : 'Filtering is disabled',
+                      ? 'Blocking ${rules.blockedDomains.length} site(s) on the child\'s phone'
+                      : 'The sites below are not blocked',
                   style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
                 ),
               ],
@@ -349,36 +593,6 @@ class _ProtectionToggle extends ConsumerWidget {
   }
 }
 
-class _EmptyBlocklist extends StatelessWidget {
-  const _EmptyBlocklist({required this.onAdd});
-  final VoidCallback onAdd;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.block_rounded, size: 56,
-              color: Theme.of(context).colorScheme.outlineVariant),
-          const SizedBox(height: 12),
-          const Text('No domains blocked',
-              style: TextStyle(fontWeight: FontWeight.w600)),
-          const SizedBox(height: 4),
-          Text('Add domains to block',
-              style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-          const SizedBox(height: 20),
-          FilledButton.icon(
-            onPressed: onAdd,
-            icon: const Icon(Icons.add),
-            label: const Text('Add Domain'),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _AddDomainDialog extends StatefulWidget {
   const _AddDomainDialog({required this.onAdd});
   final Future<void> Function(String) onAdd;
@@ -391,9 +605,9 @@ class _AddDomainDialogState extends State<_AddDomainDialog> {
   final _ctrl = TextEditingController();
   bool _loading = false;
 
+  // Apps like YouTube go under Apps; these are common sites without a preset.
   static const _presets = [
-    'tiktok.com', 'instagram.com', 'youtube.com',
-    'twitter.com', 'facebook.com', 'snapchat.com',
+    'x.com', 'facebook.com', 'snapchat.com', 'reddit.com', 'discord.com',
   ];
 
   @override
@@ -413,7 +627,7 @@ class _AddDomainDialogState extends State<_AddDomainDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Block a Domain'),
+      title: const Text('Block a website'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -422,8 +636,8 @@ class _AddDomainDialogState extends State<_AddDomainDialog> {
             controller: _ctrl,
             autofocus: true,
             decoration: const InputDecoration(
-              labelText: 'Domain',
-              hintText: 'tiktok.com',
+              labelText: 'Website',
+              hintText: 'example.com',
               border: OutlineInputBorder(),
             ),
             onSubmitted: _add,
@@ -565,150 +779,86 @@ class _UsageTab extends ConsumerWidget {
     final rules = ref.watch(rulesProvider(deviceId)).valueOrNull;
     final apps = usage?.apps ?? const <AppUsage>[];
     final total = usage?.totalMinutes ?? 0;
-    final appLimits = rules?.appLimits ?? const <AppLimit>[];
-    final fs = ref.read(firestoreServiceProvider);
 
-    Future<void> save(Future<void> Function() write) async {
-      try {
-        await write();
-      } catch (e) {
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed: $e')));
-        }
-      }
-    }
-
-    Future<void> setAppLimit(String package, String name, int? minutes) =>
-        save(() => fs.setAppLimit(deviceId, appLimits,
-            package: package, name: name, minutes: minutes));
-
-    int usedBy(Iterable<String> packages) => apps
-        .where((a) => packages.contains(a.package))
-        .fold(0, (sum, a) => sum + a.minutes);
+    if (apps.isEmpty) return const Center(child: Text('No usage data today'));
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        const Text('Daily Limits', style: TextStyle(fontWeight: FontWeight.bold)),
+        const Text('Total screen time today', style: TextStyle(fontWeight: FontWeight.bold)),
+        Text(formatMinutes(total),
+            style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold)),
         const SizedBox(height: 4),
-        Text(
-          'When the time is used up, the app loses internet until midnight. '
-          'Add any app with the ⏱ button in the list below.',
-          style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-        ),
-        const SizedBox(height: 8),
-        for (final MapEntry(key: id, value: preset) in limitPresets.entries)
-          _LimitTile(
-            name: preset.name,
-            limit: rules?.dailyLimits[id],
-            usedMinutes: usedBy(preset.packages),
-            blockedAllDay: rules != null &&
-                presetBlockedAllDay(preset,
-                    filterEnabled: rules.filterEnabled,
-                    blockedDomains: rules.blockedDomains),
-            onChanged: (m) => save(() => fs.setDailyLimit(deviceId, id, m)),
-          ),
-        for (final l in appLimits)
-          _LimitTile(
-            name: l.name,
-            limit: l.minutes,
-            usedMinutes: usedBy([l.package]),
-            onChanged: (m) => setAppLimit(l.package, l.name, m),
-          ),
-        const Divider(height: 32),
-        if (apps.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 24),
-            child: Center(child: Text('No usage data today')),
-          )
-        else ...[
-          const Text('Total screen time today', style: TextStyle(fontWeight: FontWeight.bold)),
-          Text(
-            formatMinutes(total),
-            style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 16),
-          for (final app in apps)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Flexible(
-                              child: Text(app.appName,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontWeight: FontWeight.w500)),
-                            ),
-                            Text('${app.minutes}m',
-                                style: const TextStyle(fontWeight: FontWeight.w600)),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        LinearProgressIndicator(
-                          value: total > 0 ? app.minutes / total : 0,
-                          borderRadius: BorderRadius.circular(4),
-                          minHeight: 6,
-                        ),
-                      ],
+        Text('Set app limits and blocks on the Block tab.',
+            style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+        const SizedBox(height: 16),
+        for (final app in apps)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(app.appName,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w500)),
                     ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.timer_outlined),
-                    tooltip: 'Set daily limit',
-                    onPressed: () async {
-                      // Known apps (YouTube, ...) use their preset, so they never
-                      // show up twice under Daily Limits.
-                      final presetId = presetIdForPackage(app.package);
-                      final current = presetId != null
-                          ? rules?.dailyLimits[presetId]
-                          : appLimits
-                              .where((l) => l.package == app.package)
-                              .firstOrNull
-                              ?.minutes;
-                      final choice = await _pickLimit(context, app.appName, current);
-                      if (choice == null) return;
-                      if (presetId != null) {
-                        await save(() => fs.setDailyLimit(deviceId, presetId, choice.minutes));
-                      } else {
-                        await setAppLimit(app.package, app.appName, choice.minutes);
-                      }
-                    },
-                  ),
-                ],
-              ),
+                    if (rules != null)
+                      if (_ruleForPackage(rules, app.package) case final rule?)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: Text(
+                            rule == blockedAllDayMinutes
+                                ? 'Blocked'
+                                : '${formatMinutes(rule)} limit',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: rule == blockedAllDayMinutes || app.minutes >= rule
+                                  ? scheme.error
+                                  : scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                    Text('${app.minutes}m', style: const TextStyle(fontWeight: FontWeight.w600)),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                LinearProgressIndicator(
+                  value: total > 0 ? app.minutes / total : 0,
+                  borderRadius: BorderRadius.circular(4),
+                  minHeight: 6,
+                ),
+              ],
             ),
-        ],
+          ),
       ],
     );
   }
 }
 
-/// Wraps the picked value so "No limit" (null minutes) differs from a dismissed dialog.
-typedef _LimitChoice = ({int? minutes});
+/// Wraps the picked value so "Allowed" (null minutes) differs from a dismissed dialog.
+typedef _RuleChoice = ({int? minutes});
 
-Future<_LimitChoice?> _pickLimit(BuildContext context, String appName, int? current) {
-  return showDialog<_LimitChoice>(
+/// Rule picker for a newly added app: blocked all day, or a daily limit.
+Future<_RuleChoice?> _pickRule(BuildContext context, String appName, int? current) {
+  return showDialog<_RuleChoice>(
     context: context,
     builder: (context) => SimpleDialog(
-      title: Text('Daily limit for $appName'),
+      title: Text(appName),
       children: [
-        for (final m in [null, ...limitChoices])
+        for (final m in [blockedAllDayMinutes, ...limitChoices])
           SimpleDialogOption(
             onPressed: () => Navigator.pop(context, (minutes: m)),
             child: Row(
               children: [
                 Icon(
-                  m == current ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+                  m == blockedAllDayMinutes ? Icons.block_rounded : Icons.timer_outlined,
                   size: 20,
                 ),
                 const SizedBox(width: 12),
-                Text(m == null ? 'No limit' : '${formatMinutes(m)} / day'),
+                Text(m == blockedAllDayMinutes ? 'Block all day' : 'Limit to ${ruleLabel(m)}'),
               ],
             ),
           ),
@@ -717,27 +867,27 @@ Future<_LimitChoice?> _pickLimit(BuildContext context, String appName, int? curr
   );
 }
 
-class _LimitTile extends StatelessWidget {
-  const _LimitTile({
+/// One app with its select box: Allowed / daily limits / Blocked.
+class _AppRuleTile extends StatelessWidget {
+  const _AppRuleTile({
     required this.name,
-    required this.limit,
+    required this.rule,
     required this.usedMinutes,
     required this.onChanged,
-    this.blockedAllDay = false,
+    this.note,
   });
 
   final String name;
-  final int? limit;
+  final String? note;
+  final int rule; // 0 = blocked all day
   final int usedMinutes;
   final ValueChanged<int?> onChanged;
-  /// Blocked outright on the Block tab, so a time limit doesn't apply.
-  final bool blockedAllDay;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final limit = this.limit;
-    final reached = limit != null && usedMinutes >= limit;
+    final blocked = rule == blockedAllDayMinutes;
+    final reached = !blocked && usedMinutes >= rule;
 
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
@@ -749,34 +899,39 @@ class _LimitTile extends StatelessWidget {
             Row(
               children: [
                 Expanded(
-                  child: Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                ),
-                if (blockedAllDay)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-                    child: Text('Blocked', style: TextStyle(color: scheme.error)),
-                  )
-                else
-                  DropdownButton<int?>(
-                    value: limit,
-                    underline: const SizedBox.shrink(),
-                    items: [
-                      const DropdownMenuItem<int?>(value: null, child: Text('No limit')),
-                      for (final m in {...limitChoices, if (limit != null) limit}.toList()..sort())
-                        DropdownMenuItem<int?>(value: m, child: Text('${formatMinutes(m)} / day')),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                      if (note != null)
+                        Text(note!,
+                            style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
                     ],
-                    onChanged: onChanged,
                   ),
+                ),
+                DropdownButton<int?>(
+                  value: rule,
+                  underline: const SizedBox.shrink(),
+                  items: [
+                    const DropdownMenuItem<int?>(value: null, child: Text('Allowed')),
+                    for (final m in {...limitChoices, if (!blocked) rule}.toList()..sort())
+                      DropdownMenuItem<int?>(value: m, child: Text(ruleLabel(m))),
+                    DropdownMenuItem<int?>(
+                      value: blockedAllDayMinutes,
+                      child: Text('Blocked', style: TextStyle(color: scheme.error)),
+                    ),
+                  ],
+                  onChanged: onChanged,
+                ),
               ],
             ),
-            if (blockedAllDay)
-              Text(
-                'Blocked all day on the Block tab — remove it there to use a time limit instead.',
-                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-              )
-            else if (limit != null) ...[
+            if (blocked)
+              Text('Blocked all day — no internet for this app',
+                  style: TextStyle(fontSize: 12, color: scheme.error))
+            else ...[
+              const SizedBox(height: 4),
               LinearProgressIndicator(
-                value: (usedMinutes / limit).clamp(0.0, 1.0),
+                value: (usedMinutes / rule).clamp(0.0, 1.0),
                 color: reached ? scheme.error : null,
                 borderRadius: BorderRadius.circular(4),
                 minHeight: 6,
@@ -785,17 +940,13 @@ class _LimitTile extends StatelessWidget {
               Text(
                 reached
                     ? 'Time is up — offline until midnight (${formatMinutes(usedMinutes)} used)'
-                    : '${formatMinutes(usedMinutes)} of ${formatMinutes(limit)} used today',
+                    : '${formatMinutes(usedMinutes)} of ${formatMinutes(rule)} used today',
                 style: TextStyle(
                   fontSize: 12,
                   color: reached ? scheme.error : scheme.onSurfaceVariant,
                 ),
               ),
-            ] else
-              Text(
-                usedMinutes > 0 ? '${formatMinutes(usedMinutes)} today' : 'Not used today',
-                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-              ),
+            ],
           ],
         ),
       ),

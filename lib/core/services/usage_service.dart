@@ -19,6 +19,23 @@ class UsageService {
     await _channel.invokeMethod('openSettings');
   }
 
+  String? _lastInstalledReport;
+
+  /// Sends the list of home-screen apps for the parent's app picker; skipped when unchanged.
+  Future<void> reportInstalledApps({required String parentUid, required String deviceId}) async {
+    if (kIsWeb) return;
+    final raw = await _channel.invokeListMethod<Map>('installedApps') ?? [];
+    final apps = [
+      for (final a in raw.take(500)) {'package': a['package'], 'name': a['name']},
+    ];
+    final signature = apps.map((a) => a['package']).join(',');
+    if (signature == _lastInstalledReport) return;
+    await FirebaseFirestore.instance
+        .doc('users/$parentUid/devices/$deviceId/deviceInfo/apps')
+        .set({'apps': apps, 'updatedAt': FieldValue.serverTimestamp()});
+    _lastInstalledReport = signature;
+  }
+
   Future<void> report({required String parentUid, required String deviceId}) async {
     if (kIsWeb || !await hasPermission()) return;
 

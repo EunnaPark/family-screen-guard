@@ -117,6 +117,13 @@ class MainActivity : FlutterActivity() {
                         UsageReader.openSettings(this)
                         result.success(true)
                     }
+                    "installedApps" -> Thread {
+                        val data = try { UsageReader.installedApps(this) } catch (e: Exception) { null }
+                        runOnUiThread {
+                            if (data == null) result.error("APPS_ERROR", "Could not list apps", null)
+                            else result.success(data)
+                        }
+                    }.start()
                     "todayUsage" -> Thread {
                         val data = try { UsageReader.todayUsage(this) } catch (e: Exception) { null }
                         runOnUiThread {

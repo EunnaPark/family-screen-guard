@@ -1,5 +1,5 @@
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteField, Timestamp, serverTimestamp } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, deleteField, Timestamp, serverTimestamp } from 'firebase/firestore';
 import { readFileSync } from 'node:fs';
 
 const env = await initializeTestEnvironment({
@@ -45,6 +45,15 @@ await t('child cannot hand device to another uid', () => assertFails(updateDoc(d
 await t('child cannot set its own pairing token', () => assertFails(updateDoc(doc(db('child'), devPath), { pairingToken: 'mine_aaaaaaaaaaaaaaaaaaaa', pairingExpiresAt: inMin(60) })));
 await t('child cannot rename device', () => assertFails(updateDoc(doc(db('child'), devPath), { name: 'x' })));
 await t('attacker cannot write status', () => assertFails(updateDoc(doc(db('attacker'), devPath), { lastSeen: serverTimestamp() })));
+const apps = { apps: [{ package: 'com.google.android.youtube', name: 'YouTube' }] };
+await t('paired child reports installed apps', () => assertSucceeds(setDoc(doc(db('child'), `${devPath}/deviceInfo/apps`), apps)));
+await t('parent reads installed apps', () => assertSucceeds(getDoc(doc(db(P), `${devPath}/deviceInfo/apps`))));
+await t('attacker cannot read installed apps', () => assertFails(getDoc(doc(db('attacker'), `${devPath}/deviceInfo/apps`))));
+await t('attacker cannot write installed apps', () => assertFails(setDoc(doc(db('attacker'), `${devPath}/deviceInfo/apps`), apps)));
+await t('child cannot delete installed apps', () => assertFails(deleteDoc(doc(db('child'), `${devPath}/deviceInfo/apps`))));
+await t('child cannot add extra fields to installed apps', () => assertFails(setDoc(doc(db('child'), `${devPath}/deviceInfo/apps`), { ...apps, childUid: 'x' })));
+await t('child cannot write other deviceInfo docs', () => assertFails(setDoc(doc(db('child'), `${devPath}/deviceInfo/other`), apps)));
+await t('child cannot write its own rules', () => assertFails(setDoc(doc(db('child'), `${devPath}/config/rules`), { filterEnabled: false })));
 await t('parent full access', () => assertSucceeds(updateDoc(doc(db(P), devPath), { pairingToken: 'new_aaaaaaaaaaaaaaaaaaaaaa', pairingExpiresAt: inMin(15) })));
 await t('re-pair with new token moves device to new phone', () => assertSucceeds(claim('child2', 'new_aaaaaaaaaaaaaaaaaaaaaa')));
 

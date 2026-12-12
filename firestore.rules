@@ -41,6 +41,17 @@ service cloud.firestore {
           allow write: if isParent(userId);
         }
 
+        // The child's list of installed apps, for the parent's app picker.
+        match /deviceInfo/{doc} {
+          allow read, delete: if isParent(userId);
+          // Only the installed-apps list, in the expected shape.
+          allow create, update: if isChild(userId, deviceId)
+                                && doc == 'apps'
+                                && request.resource.data.keys().hasOnly(['apps', 'updatedAt'])
+                                && request.resource.data.apps is list
+                                && request.resource.data.apps.size() <= 500;
+        }
+
         match /usageStats/{doc} {
           allow read, delete: if isParent(userId);
           allow create, update: if isChild(userId, deviceId);

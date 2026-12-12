@@ -127,6 +127,8 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
     if (!allowed || identity.parentUid == null || identity.deviceId == null) return;
     try {
       await usage.report(parentUid: identity.parentUid!, deviceId: identity.deviceId!);
+      await usage.reportInstalledApps(
+          parentUid: identity.parentUid!, deviceId: identity.deviceId!);
     } catch (e) {
       debugPrint('[Usage] report failed: $e');
     }

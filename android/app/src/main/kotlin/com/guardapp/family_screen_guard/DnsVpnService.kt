@@ -44,7 +44,10 @@ class DnsVpnService : VpnService() {
         @Volatile var bedtimeStartMin = -1
         @Volatile var bedtimeEndMin = -1
 
-        /** A daily time limit: once [packages] reach [minutes] today, [domains] are blocked. */
+        /**
+         * A daily time limit: once [packages] reach [minutes] today, [domains] are blocked.
+         * [minutes] 0 means blocked all day.
+         */
         data class AppLimit(
             val name: String,
             val packages: List<String>,
@@ -97,22 +100,30 @@ class DnsVpnService : VpnService() {
         /** Re-reads today's usage and updates [limitBlocked]. Blocking; run off the main thread. */
         fun checkLimits(context: Context) {
             val current = limits
-            if (current.isEmpty() || !UsageReader.hasPermission(context)) {
+            if (current.isEmpty()) {
                 limitBlocked = emptySet()
                 limitBlockedUids = emptySet()
                 return
             }
-            val used = try {
-                UsageReader.todayMinutesByPackage(context)
-            } catch (e: Exception) {
-                Log.w(TAG, "Usage read failed: ${e.message}")
-                return
-            }
+            // Blocked apps (0 minutes) don't need usage data; time limits do.
+            val used: Map<String, Int>? =
+                if (current.any { it.minutes > 0 } && UsageReader.hasPermission(context)) {
+                    try {
+                        UsageReader.todayMinutesByPackage(context)
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Usage read failed: ${e.message}")
+                        return
+                    }
+                } else null
             val blocked = HashSet<String>()
             val blockedUids = HashSet<Int>()
             for (limit in current) {
-                val minutes = limit.packages.sumOf { used[it] ?: 0 }
-                if (minutes >= limit.minutes) {
+                val reached = when {
+                    limit.minutes <= 0 -> true
+                    used == null -> false
+                    else -> limit.packages.sumOf { used[it] ?: 0 } >= limit.minutes
+                }
+                if (reached) {
                     blocked.addAll(limit.domains)
                     for (pkg in limit.packages) {
                         try {
@@ -121,7 +132,7 @@ class DnsVpnService : VpnService() {
                             // Not installed on this phone.
                         }
                     }
-                    notifyLimitReached(context, limit.name)
+                    if (limit.minutes > 0) notifyLimitReached(context, limit.name)
                 }
             }
             limitBlocked = blocked

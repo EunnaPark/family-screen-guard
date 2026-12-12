@@ -5,11 +5,16 @@ A Flutter app for parents to monitor and manage their child's screen time.
 ## Features
 
 - **Parent Dashboard** (web + Android): Add child devices, view usage, set blocked domains and bedtime
-- **Daily time limits** (Usage tab): presets for YouTube, TikTok and Instagram, plus any app via
-  the ⏱ button in the usage list. The child phone checks usage every minute; once a limit is used
-  up, every DNS lookup from that app fails (Android 10+, identified by the app's uid), so it goes
-  offline until midnight. Presets also block their websites in the browser. Needs usage access
-  on the child phone. Presets live in `lib/core/models/app_limits.dart`
+- **App rules** (device's Block tab → Apps): "+ Add app" lists the apps installed on the child
+  phone (no typing), and each app gets a select box: Allowed / 15 min … 3 h per day / Blocked.
+  Choosing Allowed removes the rule. The child phone checks usage every minute; once a limit is
+  used up (or right away for Blocked), every DNS lookup from that app fails (Android 10+,
+  identified by the app's uid), so it goes offline until midnight. YouTube, TikTok and Instagram
+  are presets that also block their websites in the browser. Limits need usage access on the
+  child phone. Presets live in `lib/core/models/app_limits.dart`
+- **Websites** (Block tab, advanced): block any domain; a preset's domain is turned into that
+  app's Blocked rule so the two lists never disagree. The Usage tab only shows usage, with each
+  app's rule next to it
 - **Setup checklist** on the child phone: one button walks through the filter (VPN), usage access,
   notifications and uninstall protection
 - **Child App** (Android): Managed device that respects parent settings
@@ -92,7 +97,10 @@ users/{parentUid}/
   devices/{deviceId}/
     name, platform, isActive, linkedAt, childUid, fcmToken,
     protectionActive, lastSeen, tamperedAt, tamperReason   ← written by the child phone
-    config/rules                  ← filterEnabled, blockedDomains, bedtime, uninstallProtection
+    config/rules                  ← filterEnabled, blockedDomains, bedtime, uninstallProtection,
+                                    dailyLimits {presetId: minutes}, appLimits [{package, name, minutes}]
+                                    (minutes 0 = blocked all day)
+    deviceInfo/apps               ← installed apps reported by the child phone (for the app picker)
     config/notificationSettings
     usageStats/{yyyy-MM-dd}       ← daily screen time per app
     alerts/                       ← messages from parent
@@ -110,7 +118,7 @@ flutter build apk --debug      # Android APK
 ### Security rules tests
 
 `firestore-tests/` checks `firestore.rules` against the Firestore emulator (pairing tokens,
-child/attacker access). Needs Node and Java:
+child/attacker access, installed-apps list). Needs Node and Java:
 
 ```bash
 cd firestore-tests && npm install && npm test

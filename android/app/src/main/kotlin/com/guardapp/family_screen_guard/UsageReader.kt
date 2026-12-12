@@ -42,6 +42,18 @@ object UsageReader {
         }
     }
 
+    /** Apps on the home screen (package + label), for the parent's app picker. */
+    fun installedApps(context: Context): List<Map<String, String>> {
+        val pm = context.packageManager
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        return pm.queryIntentActivities(launcher, 0)
+            .map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
+            .filter { it.first != context.packageName }
+            .distinctBy { it.first }
+            .sortedBy { it.second.lowercase() }
+            .map { mapOf("package" to it.first, "name" to it.second) }
+    }
+
     /** Foreground minutes per package since local midnight (no filtering). */
     fun todayMinutesByPackage(context: Context): Map<String, Int> =
         foregroundMsToday(context).mapValues { (it.value / 60_000L).toInt() }
