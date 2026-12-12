@@ -39,9 +39,28 @@ class LimitPreset {
 LimitPreset? presetBlockedBy(String domain) {
   final d = domain.toLowerCase();
   for (final p in limitPresets.values) {
-    if (p.mainDomain == d || p.mainDomain.endsWith('.$d')) return p;
+    // The site itself or one of its subdomains (m.youtube.com), never a parent like 'com'.
+    if (d == p.mainDomain || d.endsWith('.${p.mainDomain}')) return p;
   }
   return null;
+}
+
+final _domainPattern =
+    RegExp(r'^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$');
+
+/// Turns what a parent types or pastes ('https://www.Roblox.com/home', 'roblox.com.')
+/// into the bare domain the DNS filter matches ('roblox.com'), or null if it isn't one.
+String? normalizeDomain(String input) {
+  var d = input.trim().toLowerCase();
+  d = d.replaceFirst(RegExp(r'^[a-z][a-z0-9+.-]*://'), '');
+  d = d.split(RegExp(r'[/?#]')).first;
+  if (d.contains('@')) d = d.substring(d.lastIndexOf('@') + 1);
+  d = d.replaceFirst(RegExp(r':\d+$'), '');
+  while (d.endsWith('.')) {
+    d = d.substring(0, d.length - 1);
+  }
+  if (d.startsWith('www.')) d = d.substring(4);
+  return _domainPattern.hasMatch(d) ? d : null;
 }
 
 /// Block-tab entries plus, for a known app's site (e.g. tiktok.com), all of that app's

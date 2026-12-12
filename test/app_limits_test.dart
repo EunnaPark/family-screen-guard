@@ -25,4 +25,22 @@ void main() {
     expect(presetIdForPackage('com.google.android.youtube'), 'youtube');
     expect(presetIdForPackage('com.roblox.client'), isNull);
   });
+
+  test('normalizeDomain cleans pasted links and rejects junk', () {
+    expect(normalizeDomain('https://www.Roblox.com/home?x=1'), 'roblox.com');
+    expect(normalizeDomain('  naver.com. '), 'naver.com');
+    expect(normalizeDomain('http://user@m.youtube.com:443/watch'), 'm.youtube.com');
+    expect(normalizeDomain('kids.example.co.kr'), 'kids.example.co.kr');
+    expect(normalizeDomain(''), isNull);
+    expect(normalizeDomain('com'), isNull);
+    expect(normalizeDomain('not a site'), isNull);
+    expect(normalizeDomain('exa_mple.com'), isNull);
+  });
+
+  test('presetBlockedBy matches the site and its subdomains only', () {
+    expect(presetBlockedBy('youtube.com')?.name, 'YouTube');
+    expect(presetBlockedBy('m.youtube.com')?.name, 'YouTube');
+    expect(presetBlockedBy('com'), isNull);
+    expect(presetBlockedBy('notyoutube.com'), isNull);
+  });
 }

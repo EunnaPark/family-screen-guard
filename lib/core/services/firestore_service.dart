@@ -179,9 +179,16 @@ class FirestoreService {
     );
   }
 
-  Future<void> addBlockedDomain(String deviceId, String domain) =>
+  /// Adds a site and turns website blocking on, since adding one means "block it".
+  /// For a preset app's site (e.g. youtube.com) any time limit for that app is cleared:
+  /// the site blocks the app all day, so a leftover limit would contradict it.
+  Future<void> addBlockedDomain(String deviceId, String domain, {String? presetId}) =>
       _devicesCol.doc(deviceId).collection('config').doc('rules').set(
-        {'blockedDomains': FieldValue.arrayUnion([domain])},
+        {
+          'blockedDomains': FieldValue.arrayUnion([domain]),
+          'filterEnabled': true,
+          if (presetId != null) 'dailyLimits': {presetId: FieldValue.delete()},
+        },
         SetOptions(merge: true),
       );
 

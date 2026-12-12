@@ -351,19 +351,15 @@ class _WebsitesSection extends ConsumerWidget {
                 onPressed: () => showDialog(
                   context: context,
                   builder: (_) => _AddDomainDialog(
-                    onAdd: (domain) async {
-                      // A known app's site is handled by its app rule, so the two can't
-                      // disagree.
+                    onAdd: (domain) {
+                      // A known app's site (youtube.com) stays in this list, says it also
+                      // blocks the app, and shows as Blocked under Apps.
                       final preset = presetBlockedBy(domain);
                       final id = limitPresets.entries
                           .where((e) => e.value == preset)
                           .firstOrNull
                           ?.key;
-                      if (id != null) {
-                        await fs.setDailyLimit(deviceId, id, blockedAllDayMinutes);
-                      } else {
-                        await fs.addBlockedDomain(deviceId, domain);
-                      }
+                      return fs.addBlockedDomain(deviceId, domain, presetId: id);
                     },
                   ),
                 ),
@@ -616,12 +612,32 @@ class _AddDomainDialogState extends State<_AddDomainDialog> {
     super.dispose();
   }
 
-  Future<void> _add(String domain) async {
-    final d = domain.trim().toLowerCase().replaceAll('www.', '');
-    if (d.isEmpty) return;
-    setState(() => _loading = true);
-    await widget.onAdd(d);
-    if (mounted) Navigator.of(context).pop();
+  String? _error;
+
+  Future<void> _add(String input) async {
+    if (_loading) return;
+    final d = normalizeDomain(input);
+    if (d == null) {
+      setState(() => _error = input.trim().isEmpty
+          ? 'Type a website, e.g. example.com'
+          : "That doesn't look like a website. Try something like example.com");
+      return;
+    }
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      await widget.onAdd(d);
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = "Couldn't save: $e";
+        });
+      }
+    }
   }
 
   @override
@@ -635,10 +651,12 @@ class _AddDomainDialogState extends State<_AddDomainDialog> {
           TextField(
             controller: _ctrl,
             autofocus: true,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               labelText: 'Website',
-              hintText: 'example.com',
-              border: OutlineInputBorder(),
+              hintText: 'example.com or a full link',
+              border: const OutlineInputBorder(),
+              errorText: _error,
+              errorMaxLines: 3,
             ),
             onSubmitted: _add,
           ),

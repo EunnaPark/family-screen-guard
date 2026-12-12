@@ -12,8 +12,10 @@ A Flutter app for parents to monitor and manage their child's screen time.
   identified by the app's uid), so it goes offline until midnight. YouTube, TikTok and Instagram
   are presets that also block their websites in the browser. Limits need usage access on the
   child phone. Presets live in `lib/core/models/app_limits.dart`
-- **Websites** (Block tab, advanced): block any domain; a preset's domain is turned into that
-  app's Blocked rule so the two lists never disagree. The Usage tab only shows usage, with each
+- **Websites** (Block tab, advanced): block any domain (a pasted link like
+  `https://www.example.com/page` is trimmed to `example.com`; adding one turns website blocking on); a preset app's site (youtube.com) also
+  shows that app as Blocked under Apps, and changing the app's rule removes the site, so the two
+  never disagree. The Usage tab only shows usage, with each
   app's rule next to it
 - **Setup checklist** on the child phone: one button walks through the filter (VPN), usage access,
   notifications and uninstall protection
@@ -114,6 +116,10 @@ flutter pub get
 flutter run -d chrome          # web
 flutter build apk --debug      # Android APK
 ```
+
+To try the parent page against the local Firebase emulators (auth on 9099, Firestore on 8085)
+instead of the real project, build with `--dart-define=USE_EMULATOR=true`. Normal builds never
+set it.
 
 ### Security rules tests
 
