@@ -107,6 +107,18 @@ class DnsVpnService : VpnService() {
             Thread { checkLimits(app) }.start()
         }
 
+        /**
+         * Whether the parent's rules want the filter running. Set by the app (not by the
+         * notification's Stop button), so a restart brings back exactly what the parent chose.
+         */
+        fun setWanted(context: Context, wanted: Boolean) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean("wanted", wanted).apply()
+        }
+
+        fun isWanted(context: Context): Boolean =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("wanted", false)
+
         private fun parseLimits(json: String): List<AppLimit> = try {
             val arr = org.json.JSONArray(json)
             (0 until arr.length()).map { i ->

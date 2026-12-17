@@ -29,6 +29,7 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "startVpn" -> {
                         saveFilterConfig(call)
+                        DnsVpnService.setWanted(this, true)
                         // Answer an older request instead of leaving its Dart future hanging.
                         pendingResult?.error("SUPERSEDED", "Replaced by a newer request", null)
                         pendingResult = result
@@ -42,6 +43,7 @@ class MainActivity : FlutterActivity() {
                             result.success(true)
                             return@setMethodCallHandler
                         }
+                        DnsVpnService.setWanted(this, false)
                         startService(
                             Intent(this, DnsVpnService::class.java).apply { action = "STOP" }
                         )
@@ -49,6 +51,9 @@ class MainActivity : FlutterActivity() {
                     }
                     "updateBlocklist" -> {
                         saveFilterConfig(call)
+                        // Only sent while the rules want the filter on; this also marks phones
+                        // that were already filtering before restarts were handled.
+                        DnsVpnService.setWanted(this, true)
                         result.success(true)
                     }
                     "isRunning" -> result.success(DnsVpnService.isRunning)

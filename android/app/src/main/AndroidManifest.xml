@@ -43,6 +43,17 @@
             </intent-filter>
         </service>
 
+        <!-- Restarts the filter after the phone reboots or the app is updated -->
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
+
         <!-- Uninstall protection (device-owner mode, set up once with adb) -->
         <receiver
             android:name=".GuardAdminReceiver"
