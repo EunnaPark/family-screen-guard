@@ -41,17 +41,7 @@ object DeviceStatus {
      * Values may be String or Boolean.
      */
     fun report(context: Context, fields: Map<String, Any>, tamper: Boolean = false) {
-        try {
-            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            val parentUid = prefs.getString("parentUid", null) ?: return
-            val deviceId = prefs.getString("deviceId", null) ?: return
-            if (FirebaseApp.getApps(context).isEmpty()) FirebaseApp.initializeApp(context)
-            val user = FirebaseAuth.getInstance().currentUser ?: return
-            val token = Tasks.await(user.getIdToken(false), 15, TimeUnit.SECONDS).token ?: return
-            val project = FirebaseApp.getInstance().options.projectId ?: return
-
-            val docName = "projects/$project/databases/(default)/documents/" +
-                "users/$parentUid/devices/$deviceId"
+        commit(context, "status") { deviceDoc ->
             val firestoreFields = JSONObject()
             fields.forEach { (k, v) ->
                 firestoreFields.put(k, when (v) {
@@ -64,12 +54,56 @@ object DeviceStatus {
             if (tamper) {
                 transforms.put(JSONObject().put("fieldPath", "tamperedAt").put("setToServerValue", "REQUEST_TIME"))
             }
-            val write = JSONObject()
-                .put("update", JSONObject().put("name", docName).put("fields", firestoreFields))
+            JSONObject()
+                .put("update", JSONObject().put("name", deviceDoc).put("fields", firestoreFields))
                 .put("updateMask", JSONObject().put("fieldPaths", JSONArray(fields.keys.toList())))
                 .put("updateTransforms", transforms)
                 .put("currentDocument", JSONObject().put("exists", true))
-            val body = JSONObject().put("writes", JSONArray().put(write)).toString()
+        }
+    }
+
+    /**
+     * Writes one day's usage (`usageStats/{day}`), in the same shape the Flutter app uses,
+     * so history stays complete while the app itself is closed. Blocking.
+     */
+    fun reportUsage(context: Context, day: String, apps: List<Map<String, Any>>): Boolean =
+        commit(context, "usage") { deviceDoc ->
+            val appFields = JSONObject()
+            var total = 0
+            for (a in apps) {
+                val pkg = a["package"] as String
+                val minutes = a["minutes"] as Int
+                total += minutes
+                appFields.put(pkg.replace('.', '_'), JSONObject().put("mapValue", JSONObject().put(
+                    "fields", JSONObject()
+                        .put("name", JSONObject().put("stringValue", a["name"].toString()))
+                        .put("package", JSONObject().put("stringValue", pkg))
+                        .put("minutes", JSONObject().put("integerValue", minutes.toString())),
+                )))
+            }
+            val fields = JSONObject()
+                .put("apps", JSONObject().put("mapValue", JSONObject().put("fields", appFields)))
+                .put("totalMinutes", JSONObject().put("integerValue", total.toString()))
+            JSONObject()
+                .put("update", JSONObject().put("name", "$deviceDoc/usageStats/$day").put("fields", fields))
+                .put("updateTransforms", JSONArray().put(
+                    JSONObject().put("fieldPath", "updatedAt").put("setToServerValue", "REQUEST_TIME")))
+        }
+
+    /** One write with the child's own token; [buildWrite] gets the device doc's name. */
+    private fun commit(context: Context, what: String, buildWrite: (String) -> JSONObject): Boolean {
+        try {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val parentUid = prefs.getString("parentUid", null) ?: return false
+            val deviceId = prefs.getString("deviceId", null) ?: return false
+            if (FirebaseApp.getApps(context).isEmpty()) FirebaseApp.initializeApp(context)
+            val user = FirebaseAuth.getInstance().currentUser ?: return false
+            val token = Tasks.await(user.getIdToken(false), 15, TimeUnit.SECONDS).token ?: return false
+            val project = FirebaseApp.getInstance().options.projectId ?: return false
+
+            val deviceDoc = "projects/$project/databases/(default)/documents/" +
+                "users/$parentUid/devices/$deviceId"
+            val body = JSONObject().put("writes", JSONArray().put(buildWrite(deviceDoc))).toString()
 
             val url = URL("https://firestore.googleapis.com/v1/projects/$project/databases/(default)/documents:commit")
             val conn = url.openConnection() as HttpURLConnection
@@ -82,12 +116,14 @@ object DeviceStatus {
                 conn.setRequestProperty("Content-Type", "application/json")
                 conn.outputStream.use { it.write(body.toByteArray()) }
                 val code = conn.responseCode
-                if (code !in 200..299) Log.w(TAG, "Status report failed: HTTP $code")
+                if (code !in 200..299) Log.w(TAG, "$what report failed: HTTP $code")
+                return code in 200..299
             } finally {
                 conn.disconnect()
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Status report failed: ${e.message}")
+            Log.w(TAG, "$what report failed: ${e.message}")
+            return false
         }
     }
 }

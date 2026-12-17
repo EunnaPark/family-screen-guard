@@ -257,7 +257,10 @@ class DnsVpnService : VpnService() {
         // filter switched off, phone off).
         heartbeat = java.util.concurrent.Executors.newSingleThreadScheduledExecutor().also {
             it.scheduleWithFixedDelay(
-                { DeviceStatus.heartbeat(this) }, 0, 15, java.util.concurrent.TimeUnit.MINUTES
+                {
+                    DeviceStatus.heartbeat(this)
+                    UsageHistory.report(this)
+                }, 0, 15, java.util.concurrent.TimeUnit.MINUTES
             )
             // Daily time limits: usage is re-checked every minute.
             it.scheduleWithFixedDelay(

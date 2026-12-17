@@ -54,6 +54,13 @@ await t('child cannot delete installed apps', () => assertFails(deleteDoc(doc(db
 await t('child cannot add extra fields to installed apps', () => assertFails(setDoc(doc(db('child'), `${devPath}/deviceInfo/apps`), { ...apps, childUid: 'x' })));
 await t('child cannot write other deviceInfo docs', () => assertFails(setDoc(doc(db('child'), `${devPath}/deviceInfo/other`), apps)));
 await t('child cannot write its own rules', () => assertFails(setDoc(doc(db('child'), `${devPath}/config/rules`), { filterEnabled: false })));
+const day = { apps: { com_x: { name: 'X', package: 'com.x', minutes: 5 } }, totalMinutes: 5, updatedAt: serverTimestamp() };
+await t('child writes a usage day', () => assertSucceeds(setDoc(doc(db('child'), `${devPath}/usageStats/2026-12-16`), day)));
+await t('parent reads usage history', () => assertSucceeds(getDoc(doc(db(P), `${devPath}/usageStats/2026-12-16`))));
+await t('attacker cannot read usage', () => assertFails(getDoc(doc(db('attacker'), `${devPath}/usageStats/2026-12-16`))));
+await t('child cannot write usage under a non-date id', () => assertFails(setDoc(doc(db('child'), `${devPath}/usageStats/junk`), day)));
+await t('child cannot add extra usage fields', () => assertFails(setDoc(doc(db('child'), `${devPath}/usageStats/2026-12-17`), { ...day, childUid: 'x' })));
+await t('child cannot delete usage history', () => assertFails(deleteDoc(doc(db('child'), `${devPath}/usageStats/2026-12-16`))));
 await t('parent full access', () => assertSucceeds(updateDoc(doc(db(P), devPath), { pairingToken: 'new_aaaaaaaaaaaaaaaaaaaaaa', pairingExpiresAt: inMin(15) })));
 await t('re-pair with new token moves device to new phone', () => assertSucceeds(claim('child2', 'new_aaaaaaaaaaaaaaaaaaaaaa')));
 

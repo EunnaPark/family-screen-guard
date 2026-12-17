@@ -22,6 +22,10 @@ A Flutter app for parents to monitor and manage their child's screen time.
   Android "Private DNS", Firefox DoH) are refused so they can't route around blocks, and DNS
   answers are cached briefly (not at all while an app is cut off) so a blocked app can't reuse
   another app's lookup. Advanced (device-owner) protection also locks the Private DNS setting
+- **Usage history** (Usage tab): daily screen time for the last 7 or 30 days as a bar chart;
+  tap a day to see its apps, or see per-app totals for the whole period. The child phone
+  uploads usage every 15 minutes in the background (while the filter runs) and saves the
+  previous day's final totals after midnight, so history is complete even when the app is closed
 - **Setup checklist** on the child phone: one button walks through the filter (VPN), usage access,
   notifications and uninstall protection
 - **Child App** (Android): Managed device that respects parent settings
@@ -109,7 +113,7 @@ users/{parentUid}/
                                     (minutes 0 = blocked all day)
     deviceInfo/apps               ← installed apps reported by the child phone (for the app picker)
     config/notificationSettings
-    usageStats/{yyyy-MM-dd}       ← daily screen time per app
+    usageStats/{yyyy-MM-dd}       ← daily screen time per app (the usage history)
     alerts/                       ← messages from parent
   extensionRequests/  ← child's time extension requests
 ```

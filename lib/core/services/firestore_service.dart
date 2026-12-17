@@ -31,6 +31,12 @@ final todayUsageProvider = StreamProvider.autoDispose.family<DailyUsage?, String
   (ref, deviceId) => ref.watch(firestoreServiceProvider).todayUsageStream(deviceId),
 );
 
+/// The last [days] daily usage reports (today included), in no particular order.
+final usageHistoryProvider = StreamProvider.autoDispose
+    .family<List<DailyUsage>, ({String deviceId, int days})>(
+  (ref, arg) => ref.watch(firestoreServiceProvider).usageHistoryStream(arg.deviceId, arg.days),
+);
+
 /// Apps installed on the child's phone (empty until the phone reports them).
 final installedAppsProvider =
     StreamProvider.autoDispose.family<List<InstalledApp>, String>(
@@ -271,6 +277,17 @@ class FirestoreService {
         .doc(today)
         .snapshots()
         .map((doc) => doc.exists ? DailyUsage.fromFirestore(doc) : null);
+  }
+
+  Stream<List<DailyUsage>> usageHistoryStream(String deviceId, int days) {
+    final now = DateTime.now();
+    final from = usageDayKey(DateTime(now.year, now.month, now.day - (days - 1)));
+    return _devicesCol
+        .doc(deviceId)
+        .collection('usageStats')
+        .where(FieldPath.documentId, isGreaterThanOrEqualTo: from)
+        .snapshots()
+        .map((s) => s.docs.map(DailyUsage.fromFirestore).toList());
   }
 
   String _todayKey() {

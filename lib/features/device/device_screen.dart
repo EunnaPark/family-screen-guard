@@ -1,3 +1,4 @@
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -792,72 +793,309 @@ class _TimeTile extends StatelessWidget {
 
 // ── 사용량 탭 ─────────────────────────────────────────────────
 
-class _UsageTab extends ConsumerWidget {
+class _UsageTab extends ConsumerStatefulWidget {
   const _UsageTab({required this.deviceId});
   final String deviceId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_UsageTab> createState() => _UsageTabState();
+}
+
+class _UsageTabState extends ConsumerState<_UsageTab> {
+  int _days = 7;
+
+  /// The day whose apps are listed; null = totals for the whole period.
+  String? _selected = usageDayKey(DateTime.now());
+
+  static const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  static const _months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+
+  String _dayLabel(DateTime d) {
+    final today = DateTime.now();
+    if (usageDayKey(d) == usageDayKey(today)) return 'Today';
+    if (usageDayKey(d) == usageDayKey(DateTime(today.year, today.month, today.day - 1))) {
+      return 'Yesterday';
+    }
+    return '${_weekdays[d.weekday - 1]}, ${_months[d.month - 1]} ${d.day}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final usage = ref.watch(todayUsageProvider(deviceId)).valueOrNull;
-    final rules = ref.watch(rulesProvider(deviceId)).valueOrNull;
-    final apps = usage?.apps ?? const <AppUsage>[];
-    final total = usage?.totalMinutes ?? 0;
+    final history = ref.watch(usageHistoryProvider((deviceId: widget.deviceId, days: _days)));
+    final rules = ref.watch(rulesProvider(widget.deviceId)).valueOrNull;
 
-    if (apps.isEmpty) return const Center(child: Text('No usage data today'));
+    return history.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (e, _) => Center(child: Text('$e')),
+      data: (reports) {
+        final days = lastUsageDays(reports, DateTime.now(), _days);
+        final selectedDay = days.where((d) => d.key == _selected).firstOrNull;
+        final reported = days.where((d) => d.usage != null).toList();
+        final periodTotal = days.fold(0, (sum, d) => sum + d.minutes);
+        final average = reported.isEmpty ? 0 : periodTotal ~/ reported.length;
+        final apps = selectedDay != null
+            ? selectedDay.usage?.apps ?? const <AppUsage>[]
+            : combinedAppUsage(days);
+        final listTotal = selectedDay?.minutes ?? periodTotal;
+        final isToday = selectedDay?.key == usageDayKey(DateTime.now());
 
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        const Text('Total screen time today', style: TextStyle(fontWeight: FontWeight.bold)),
-        Text(formatMinutes(total),
-            style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 4),
-        Text('Set app limits and blocks on the Block tab.',
-            style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
-        const SizedBox(height: 16),
-        for (final app in apps)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Row(
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(app.appName,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.w500)),
-                    ),
-                    if (rules != null)
-                      if (_ruleForPackage(rules, app.package) case final rule?)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: Text(
-                            rule == blockedAllDayMinutes
-                                ? 'Blocked'
-                                : '${formatMinutes(rule)} limit',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: rule == blockedAllDayMinutes || app.minutes >= rule
-                                  ? scheme.error
-                                  : scheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                    Text('${app.minutes}m', style: const TextStyle(fontWeight: FontWeight.w600)),
-                  ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        selectedDay != null
+                            ? _dayLabel(selectedDay.date)
+                            : 'Last $_days days',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      Text(formatMinutes(listTotal),
+                          style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold)),
+                      Text(
+                        reported.isEmpty
+                            ? 'No usage reported yet'
+                            : 'Average ${formatMinutes(average)} a day',
+                        style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 4),
-                LinearProgressIndicator(
-                  value: total > 0 ? app.minutes / total : 0,
-                  borderRadius: BorderRadius.circular(4),
-                  minHeight: 6,
+                SegmentedButton<int>(
+                  segments: const [
+                    ButtonSegment(value: 7, label: Text('7 days')),
+                    ButtonSegment(value: 30, label: Text('30 days')),
+                  ],
+                  selected: {_days},
+                  showSelectedIcon: false,
+                  onSelectionChanged: (v) => setState(() => _days = v.first),
                 ),
               ],
             ),
+            const SizedBox(height: 16),
+            SizedBox(
+              height: 180,
+              child: _UsageChart(
+                days: days,
+                selected: _selected,
+                dayLabel: _dayLabel,
+                onSelect: (key) =>
+                    setState(() => _selected = key == _selected ? null : key),
+              ),
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: selectedDay == null
+                    ? null
+                    : () => setState(() => _selected = null),
+                child: Text(selectedDay == null
+                    ? 'Tap a bar to see that day'
+                    : 'Show all $_days days'),
+              ),
+            ),
+            if (apps.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 24),
+                child: Text('No usage for this day',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: scheme.onSurfaceVariant)),
+              )
+            else
+              for (final app in apps)
+                _AppUsageRow(
+                  app: app,
+                  total: listTotal,
+                  // Limits are per day, so they're compared only with today's usage.
+                  rule: isToday && rules != null ? _ruleForPackage(rules, app.package) : null,
+                ),
+            const SizedBox(height: 8),
+            Text('Set app limits and blocks on the Block tab.',
+                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Daily screen time as bars; the selected day is solid, the rest muted. Tap to select.
+class _UsageChart extends StatelessWidget {
+  const _UsageChart({
+    required this.days,
+    required this.selected,
+    required this.dayLabel,
+    required this.onSelect,
+  });
+
+  final List<UsageDay> days;
+  final String? selected;
+  final String Function(DateTime) dayLabel;
+  final ValueChanged<String> onSelect;
+
+  static const _initials = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final maxMinutes = days.fold(0, (m, d) => d.minutes > m ? d.minutes : m);
+    // Grid every hour (every 2 h on long days), never fewer than 1 h of headroom.
+    final step = maxMinutes > 360 ? 120.0 : 60.0;
+    final top = ((maxMinutes / step).ceil().clamp(1, 1000)) * step;
+    final narrow = days.length > 10;
+
+    return BarChart(
+      BarChartData(
+        maxY: top,
+        alignment: BarChartAlignment.spaceAround,
+        borderData: FlBorderData(show: false),
+        gridData: FlGridData(
+          drawVerticalLine: false,
+          horizontalInterval: step,
+          getDrawingHorizontalLine: (_) =>
+              FlLine(color: scheme.outlineVariant.withValues(alpha: 0.5), strokeWidth: 1),
+        ),
+        titlesData: FlTitlesData(
+          topTitles: const AxisTitles(),
+          rightTitles: const AxisTitles(),
+          leftTitles: AxisTitles(
+            sideTitles: SideTitles(
+              showTitles: true,
+              reservedSize: 32,
+              interval: step,
+              getTitlesWidget: (v, meta) => v == 0
+                  ? const SizedBox.shrink()
+                  : Text('${v ~/ 60}h',
+                      style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
+            ),
           ),
-      ],
+          bottomTitles: AxisTitles(
+            sideTitles: SideTitles(
+              showTitles: true,
+              reservedSize: 22,
+              getTitlesWidget: (v, meta) {
+                final i = v.toInt();
+                if (i < 0 || i >= days.length) return const SizedBox.shrink();
+                final d = days[i].date;
+                // 30 days: label weekly, counting back from today so today is labelled.
+                if (narrow && (days.length - 1 - i) % 7 != 0) return const SizedBox.shrink();
+                return Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(narrow ? '${d.month}/${d.day}' : _initials[d.weekday - 1],
+                      style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
+                );
+              },
+            ),
+          ),
+        ),
+        barTouchData: BarTouchData(
+          // The whole column, and the space beside a thin bar, counts as a tap on it.
+          allowTouchBarBackDraw: true,
+          touchExtraThreshold: EdgeInsets.symmetric(horizontal: narrow ? 6 : 24),
+          touchCallback: (event, response) {
+            final i = response?.spot?.touchedBarGroupIndex;
+            if (event is FlTapUpEvent && i != null) onSelect(days[i].key);
+          },
+          touchTooltipData: BarTouchTooltipData(
+            fitInsideHorizontally: true,
+            fitInsideVertically: true,
+            getTooltipColor: (_) => scheme.inverseSurface,
+            getTooltipItem: (group, _, rod, __) {
+              final day = days[group.x];
+              return BarTooltipItem(
+                '${dayLabel(day.date)}\n',
+                TextStyle(color: scheme.onInverseSurface, fontSize: 12),
+                children: [
+                  TextSpan(
+                    text: day.usage == null ? 'No data' : formatMinutes(day.minutes),
+                    style: TextStyle(
+                        color: scheme.onInverseSurface,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+        barGroups: [
+          for (final (i, day) in days.indexed)
+            BarChartGroupData(
+              x: i,
+              barRods: [
+                BarChartRodData(
+                  toY: day.minutes.toDouble(),
+                  width: narrow ? 6 : 18,
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
+                  backDrawRodData: BackgroundBarChartRodData(
+                      show: true, toY: top, color: Colors.transparent),
+                  color: selected == null || selected == day.key
+                      ? scheme.primary
+                      : scheme.primary.withValues(alpha: 0.35),
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AppUsageRow extends StatelessWidget {
+  const _AppUsageRow({required this.app, required this.total, required this.rule});
+
+  final AppUsage app;
+  final int total;
+  final int? rule;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final rule = this.rule;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(app.appName,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w500)),
+              ),
+              if (rule != null)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Text(
+                    rule == blockedAllDayMinutes ? 'Blocked' : '${formatMinutes(rule)} limit',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: rule == blockedAllDayMinutes || app.minutes >= rule
+                          ? scheme.error
+                          : scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              Text(formatMinutes(app.minutes),
+                  style: const TextStyle(fontWeight: FontWeight.w600)),
+            ],
+          ),
+          const SizedBox(height: 4),
+          LinearProgressIndicator(
+            value: total > 0 ? app.minutes / total : 0,
+            borderRadius: BorderRadius.circular(4),
+            minHeight: 6,
+          ),
+        ],
+      ),
     );
   }
 }

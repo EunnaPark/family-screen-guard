@@ -52,9 +52,14 @@ service cloud.firestore {
                                 && request.resource.data.apps.size() <= 500;
         }
 
+        // One doc per day (yyyy-MM-dd), written by the phone; kept as the usage history.
         match /usageStats/{doc} {
           allow read, delete: if isParent(userId);
-          allow create, update: if isChild(userId, deviceId);
+          allow create, update: if isChild(userId, deviceId)
+                                && doc.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+                                && request.resource.data.keys().hasOnly(['apps', 'totalMinutes', 'updatedAt'])
+                                && request.resource.data.apps is map
+                                && request.resource.data.totalMinutes is int;
         }
 
         match /alerts/{doc} {

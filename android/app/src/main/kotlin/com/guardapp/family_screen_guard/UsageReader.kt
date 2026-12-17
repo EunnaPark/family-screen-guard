@@ -70,20 +70,22 @@ object UsageReader {
 
     /** Foreground minutes per package since local midnight (no filtering). */
     fun todayMinutesByPackage(context: Context): Map<String, Int> =
-        foregroundMsToday(context).mapValues { (it.value / 60_000L).toInt() }
+        foregroundMs(context, midnight(0), System.currentTimeMillis())
+            .mapValues { (it.value / 60_000L).toInt() }
+
+    /** Local midnight [daysAgo] days before today, in epoch millis. */
+    fun midnight(daysAgo: Int): Long = Calendar.getInstance().apply {
+        add(Calendar.DAY_OF_YEAR, -daysAgo)
+        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
 
     @Suppress("DEPRECATION")
-    private fun foregroundMsToday(context: Context): Map<String, Long> {
+    private fun foregroundMs(context: Context, start: Long, end: Long): Map<String, Long> {
         val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-        val start = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-        val now = System.currentTimeMillis()
-
         val resumedAt = HashMap<String, Long>()
         val totalMs = HashMap<String, Long>()
-        val events = usm.queryEvents(start, now)
+        val events = usm.queryEvents(start, end)
         val e = UsageEvents.Event()
         while (events.hasNextEvent()) {
             events.getNextEvent(e)
@@ -95,17 +97,21 @@ object UsageReader {
                 }
             }
         }
-        // Apps still open count up to now.
+        // Apps still open count up to the end of the range.
         for ((pkg, t) in resumedAt) {
-            totalMs[pkg] = (totalMs[pkg] ?: 0L) + (now - t)
+            totalMs[pkg] = (totalMs[pkg] ?: 0L) + (end - t)
         }
         return totalMs
     }
 
     /** Foreground minutes per launchable app since local midnight. */
-    fun todayUsage(context: Context): List<Map<String, Any>> {
+    fun todayUsage(context: Context): List<Map<String, Any>> =
+        usage(context, midnight(0), System.currentTimeMillis())
+
+    /** Foreground minutes per launchable app between [start] and [end]. */
+    fun usage(context: Context, start: Long, end: Long): List<Map<String, Any>> {
         val pm = context.packageManager
-        return foregroundMsToday(context).mapNotNull { (pkg, ms) ->
+        return foregroundMs(context, start, end).mapNotNull { (pkg, ms) ->
             val minutes = (ms / 60_000L).toInt()
             // Skip the home screen and system UI: they have no launcher entry.
             if (minutes < 1 || pkg == context.packageName ||
