@@ -274,9 +274,13 @@ class DnsVpnService : VpnService() {
                     UsageHistory.report(this)
                 }, 0, 15, java.util.concurrent.TimeUnit.MINUTES
             )
-            // Daily time limits: usage is re-checked every minute.
+            // Daily time limits are re-checked every minute, and the parent's usage view
+            // is updated whenever the numbers changed.
             it.scheduleWithFixedDelay(
-                { checkLimits(this) }, 0, 1, java.util.concurrent.TimeUnit.MINUTES
+                {
+                    checkLimits(this)
+                    UsageHistory.reportIfChanged(this)
+                }, 1, 1, java.util.concurrent.TimeUnit.MINUTES
             )
         }
         Log.i(TAG, "VPN started, DNS filter active")

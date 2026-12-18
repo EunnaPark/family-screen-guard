@@ -18,6 +18,28 @@ object UsageHistory {
     private fun dayKey(millis: Long): String =
         SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(millis))
 
+    /** What was last uploaded for today, so unchanged minutes aren't sent again. */
+    @Volatile private var lastSent: String? = null
+
+    /**
+     * Near-live usage for the parent: called every minute, uploads today's usage only
+     * when a minute count changed (so nothing is sent while the phone sits idle).
+     * Blocking; run off the main thread.
+     */
+    fun reportIfChanged(context: Context) {
+        if (!UsageReader.hasPermission(context)) return
+        try {
+            val today = UsageReader.midnight(0)
+            val apps = UsageReader.usage(context, today, System.currentTimeMillis())
+            val signature = dayKey(today) + apps.sortedBy { it["package"] as String }
+                .joinToString { "${it["package"]}=${it["minutes"]}" }
+            if (signature == lastSent) return
+            if (DeviceStatus.reportUsage(context, dayKey(today), apps)) lastSent = signature
+        } catch (e: Exception) {
+            Log.w(TAG, "Live usage report failed: ${e.message}")
+        }
+    }
+
     /** Blocking; run off the main thread. */
     fun report(context: Context) {
         if (!UsageReader.hasPermission(context)) return
@@ -34,8 +56,8 @@ object UsageHistory {
                     prefs.edit().putString("finalized", yesterdayKey).apply()
                 }
             }
-            DeviceStatus.reportUsage(
-                context, dayKey(today), UsageReader.usage(context, today, System.currentTimeMillis()))
+            lastSent = null // the check-in always uploads, as a safety net
+            reportIfChanged(context)
         } catch (e: Exception) {
             Log.w(TAG, "Usage history report failed: ${e.message}")
         }
