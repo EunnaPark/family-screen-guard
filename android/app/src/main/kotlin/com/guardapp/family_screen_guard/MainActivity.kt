@@ -106,6 +106,15 @@ class MainActivity : FlutterActivity() {
                             startActivityForResult(intent, VPN_CONSENT_CODE)
                         }
                     }
+                    "canShowBlockScreen" -> result.success(AppBlocker.canShowScreen(this))
+                    "openBlockScreenSettings" -> {
+                        // Android's "Display over other apps" switch for this app.
+                        startActivity(Intent(
+                            android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            android.net.Uri.parse("package:$packageName"),
+                        ))
+                        result.success(true)
+                    }
                     "notificationsEnabled" -> result.success(
                         getSystemService(android.app.NotificationManager::class.java)
                             .areNotificationsEnabled()

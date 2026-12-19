@@ -26,6 +26,10 @@ A Flutter app for parents to monitor and manage their child's screen time.
   tap a day to see its apps, or see per-app totals for the whole period. The child phone
   uploads usage every 15 minutes in the background (while the filter runs) and saves the
   previous day's final totals after midnight, so history is complete even when the app is closed
+- **"Time's up" screen**: while an app is over its limit (or blocked), opening it shows a
+  full-screen "time's up" page and sends the child home, and the app is stopped in the
+  background so an already-loaded video can't keep playing. Its internet stays cut too. Needs
+  "Display over other apps" (a step in the child's setup checklist)
 - **Survives restarts**: the filter starts again by itself after the phone reboots or the app
   is updated (only if the parent's rules want it on). If the VPN permission was removed, the
   phone shows a notification asking to open the app

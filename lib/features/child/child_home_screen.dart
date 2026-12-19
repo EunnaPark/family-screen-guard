@@ -73,6 +73,7 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
           .level()
           .then((l) => l != ProtectionLevel.none)
           .catchError((_) => false),
+      safe(setup.canShowBlockScreen()),
     ]);
     if (!mounted) return;
     setState(() {
@@ -98,6 +99,8 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
           await _setupNotifications(ask: true);
         case SetupStep.protection:
           await ref.read(deviceGuardServiceProvider).requestAdmin();
+        case SetupStep.blockScreen:
+          await ref.read(phoneSetupServiceProvider).openBlockScreenSettings();
       }
     } catch (e) {
       debugPrint('[Setup] $step failed: $e');
@@ -189,6 +192,7 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
                 SetupStep.filter,
                 SetupStep.usage,
                 SetupStep.notifications,
+                SetupStep.blockScreen,
                 if (rules?.uninstallProtection != false) SetupStep.protection,
               ],
               done: done,

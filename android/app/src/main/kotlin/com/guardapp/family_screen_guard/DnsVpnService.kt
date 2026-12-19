@@ -139,6 +139,7 @@ class DnsVpnService : VpnService() {
             if (current.isEmpty()) {
                 limitBlocked = emptySet()
                 limitBlockedUids = emptySet()
+                AppBlocker.blocked = emptyMap()
                 return
             }
             // Blocked apps (0 minutes) don't need usage data; time limits do.
@@ -153,6 +154,7 @@ class DnsVpnService : VpnService() {
                 } else null
             val blocked = HashSet<String>()
             val blockedUids = HashSet<Int>()
+            val blockedApps = HashMap<String, String>()
             val browsers by lazy { UsageReader.browserPackages(context) }
             for (limit in current) {
                 // "@browsers" means every browser installed now, not just the known ones.
@@ -169,6 +171,7 @@ class DnsVpnService : VpnService() {
                     for (pkg in packages) {
                         try {
                             blockedUids.add(context.packageManager.getApplicationInfo(pkg, 0).uid)
+                            blockedApps[pkg] = limit.name
                         } catch (e: Exception) {
                             // Not installed on this phone.
                         }
@@ -178,6 +181,7 @@ class DnsVpnService : VpnService() {
             }
             limitBlocked = blocked
             limitBlockedUids = blockedUids
+            AppBlocker.blocked = blockedApps
         }
 
         /** Once per app per day. */
@@ -281,6 +285,10 @@ class DnsVpnService : VpnService() {
                     checkLimits(this)
                     UsageHistory.reportIfChanged(this)
                 }, 1, 1, java.util.concurrent.TimeUnit.MINUTES
+            )
+            // Over-limit apps get the "time's up" screen within a few seconds of opening.
+            it.scheduleWithFixedDelay(
+                { AppBlocker.check(this) }, 5, 3, java.util.concurrent.TimeUnit.SECONDS
             )
         }
         Log.i(TAG, "VPN started, DNS filter active")

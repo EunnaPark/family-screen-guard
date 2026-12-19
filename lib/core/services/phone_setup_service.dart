@@ -5,7 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 final phoneSetupServiceProvider = Provider<PhoneSetupService>((ref) => PhoneSetupService());
 
 /// The permissions the child phone needs, in the order the setup checklist asks for them.
-enum SetupStep { filter, usage, notifications, protection }
+/// (Enum order matches the checks in the child home screen; new steps go at the end.)
+enum SetupStep { filter, usage, notifications, protection, blockScreen }
 
 /// Permission checks and one-tap requests for the child phone's setup checklist.
 class PhoneSetupService {
@@ -25,5 +26,17 @@ class PhoneSetupService {
   Future<bool> notificationsEnabled() async {
     if (kIsWeb) return true;
     return await _channel.invokeMethod<bool>('notificationsEnabled') ?? false;
+  }
+
+  /// Whether the "time's up" screen may open over other apps.
+  Future<bool> canShowBlockScreen() async {
+    if (kIsWeb) return true;
+    return await _channel.invokeMethod<bool>('canShowBlockScreen') ?? false;
+  }
+
+  /// Opens Android's "Display over other apps" switch for this app.
+  Future<void> openBlockScreenSettings() async {
+    if (kIsWeb) return;
+    await _channel.invokeMethod('openBlockScreenSettings');
   }
 }

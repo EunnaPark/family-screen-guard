@@ -39,6 +39,12 @@ class SetupChecklist extends StatelessWidget {
       button: 'Allow notifications',
       hint: 'Tap Allow on the next screen.',
     ),
+    SetupStep.blockScreen: (
+      icon: Icons.timer_off_rounded,
+      title: 'Allow the "time\'s up" screen',
+      button: 'Allow the "time\'s up" screen',
+      hint: 'Turn on "Allow display over other apps" for Family Screen Guard, then come back.',
+    ),
     SetupStep.protection: (
       icon: Icons.lock_rounded,
       title: 'Turn on protection',
