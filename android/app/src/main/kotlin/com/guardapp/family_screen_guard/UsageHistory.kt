@@ -45,16 +45,21 @@ object UsageHistory {
         if (!UsageReader.hasPermission(context)) return
         try {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            val today = UsageReader.midnight(0)
             val yesterday = UsageReader.midnight(1)
             val yesterdayKey = dayKey(yesterday)
-            if (prefs.getString("finalized", null) != yesterdayKey) {
-                val apps = UsageReader.usage(context, yesterday, today)
-                // An empty day is skipped rather than written as zero: the phone may have
-                // been off, or Android may have pruned the events.
-                if (apps.isEmpty() || DeviceStatus.reportUsage(context, yesterdayKey, apps)) {
-                    prefs.edit().putString("finalized", yesterdayKey).apply()
+            // "finalized2": days saved by the old counting (which could add hours for an app
+            // left open when the phone slept) are recalculated once, up to 3 days back.
+            if (prefs.getString("finalized2", null) != yesterdayKey) {
+                val back = if (prefs.getString("finalized2", null) == null) 3 else 1
+                var ok = true
+                for (daysAgo in back downTo 1) {
+                    val start = UsageReader.midnight(daysAgo)
+                    val apps = UsageReader.usage(context, start, UsageReader.midnight(daysAgo - 1))
+                    // An empty day is skipped rather than written as zero: the phone may have
+                    // been off, or Android may have pruned the events.
+                    if (apps.isNotEmpty() && !DeviceStatus.reportUsage(context, dayKey(start), apps)) ok = false
                 }
+                if (ok) prefs.edit().putString("finalized2", yesterdayKey).apply()
             }
             lastSent = null // the check-in always uploads, as a safety net
             reportIfChanged(context)

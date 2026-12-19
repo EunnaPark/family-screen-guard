@@ -80,27 +80,52 @@ object UsageReader {
         set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
     }.timeInMillis
 
+    // UsageEvents.Event constants (API 28+), spelled out so older SDKs still compile.
+    const val MOVE_TO_FOREGROUND = 1
+    const val MOVE_TO_BACKGROUND = 2
+    const val SCREEN_OFF = 16
+    const val KEYGUARD_SHOWN = 17
+    const val DEVICE_SHUTDOWN = 26
+    const val DEVICE_STARTUP = 27
+
     @Suppress("DEPRECATION")
     private fun foregroundMs(context: Context, start: Long, end: Long): Map<String, Long> {
         val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-        val resumedAt = HashMap<String, Long>()
-        val totalMs = HashMap<String, Long>()
+        val list = ArrayList<Triple<Int, String, Long>>()
         val events = usm.queryEvents(start, end)
         val e = UsageEvents.Event()
         while (events.hasNextEvent()) {
             events.getNextEvent(e)
-            when (e.eventType) {
-                UsageEvents.Event.MOVE_TO_FOREGROUND -> resumedAt[e.packageName] = e.timeStamp
-                UsageEvents.Event.MOVE_TO_BACKGROUND -> {
-                    val t = resumedAt.remove(e.packageName) ?: continue
-                    totalMs[e.packageName] = (totalMs[e.packageName] ?: 0L) + (e.timeStamp - t)
+            list.add(Triple(e.eventType, e.packageName ?: "", e.timeStamp))
+        }
+        return foregroundTotals(list, end)
+    }
+
+    /** Foreground time per package from (event type, package, time) records, oldest first. */
+    fun foregroundTotals(events: List<Triple<Int, String, Long>>, end: Long): Map<String, Long> {
+        val resumedAt = HashMap<String, Long>()
+        val totalMs = HashMap<String, Long>()
+        fun close(pkg: String, at: Long) {
+            val t = resumedAt.remove(pkg) ?: return
+            if (at > t) totalMs[pkg] = (totalMs[pkg] ?: 0L) + (at - t)
+        }
+        fun closeAll(at: Long) = resumedAt.keys.toList().forEach { close(it, at) }
+        for ((type, pkg, time) in events) {
+            when (type) {
+                MOVE_TO_FOREGROUND -> {
+                    // Only one app is on screen: opening this one ends any other that never
+                    // logged its "closed" event.
+                    for (other in resumedAt.keys.toList()) if (other != pkg) close(other, time)
+                    if (pkg !in resumedAt) resumedAt[pkg] = time
                 }
+                MOVE_TO_BACKGROUND -> close(pkg, time)
+                // Screen off, lock screen, shutdown or restart end whatever was open. Without
+                // this, an app open when the phone slept or died counted until midnight.
+                SCREEN_OFF, KEYGUARD_SHOWN, DEVICE_SHUTDOWN, DEVICE_STARTUP -> closeAll(time)
             }
         }
-        // Apps still open count up to the end of the range.
-        for ((pkg, t) in resumedAt) {
-            totalMs[pkg] = (totalMs[pkg] ?: 0L) + (end - t)
-        }
+        // An app still on screen counts up to the end of the range.
+        closeAll(end)
         return totalMs
     }
 
