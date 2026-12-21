@@ -31,7 +31,9 @@ A Flutter app for parents to monitor and manage their child's screen time.
   background so an already-loaded video can't keep playing. Its internet stays cut too. Needs
   "Display over other apps" (a step in the child's setup checklist)
 - **Survives restarts**: the filter starts again by itself after the phone reboots or the app
-  is updated (only if the parent's rules want it on). If the VPN permission was removed, the
+  is updated (only if the parent's rules want it on). As a backup the setup checklist asks for
+  Android's "Always-on VPN", so Android itself starts the filter at boot and restarts it if
+  it's killed. If the VPN permission was removed, the
   phone shows a notification asking to open the app
 - **Setup checklist** on the child phone: one button walks through the filter (VPN), usage access,
   notifications and uninstall protection

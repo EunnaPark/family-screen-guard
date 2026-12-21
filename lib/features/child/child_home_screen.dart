@@ -74,6 +74,7 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
           .then((l) => l != ProtectionLevel.none)
           .catchError((_) => false),
       safe(setup.canShowBlockScreen()),
+      safe(setup.isAlwaysOnVpn()),
     ]);
     if (!mounted) return;
     setState(() {
@@ -101,6 +102,8 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
           await ref.read(deviceGuardServiceProvider).requestAdmin();
         case SetupStep.blockScreen:
           await ref.read(phoneSetupServiceProvider).openBlockScreenSettings();
+        case SetupStep.alwaysOn:
+          await ref.read(phoneSetupServiceProvider).openVpnSettings();
       }
     } catch (e) {
       debugPrint('[Setup] $step failed: $e');
@@ -190,6 +193,7 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
             SetupChecklist(
               steps: [
                 SetupStep.filter,
+                SetupStep.alwaysOn,
                 SetupStep.usage,
                 SetupStep.notifications,
                 SetupStep.blockScreen,

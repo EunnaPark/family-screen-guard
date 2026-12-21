@@ -107,6 +107,11 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                     "canShowBlockScreen" -> result.success(AppBlocker.canShowScreen(this))
+                    "isAlwaysOnVpn" -> result.success(DnsVpnService.isAlwaysOn(this))
+                    "openVpnSettings" -> {
+                        startActivity(Intent(android.provider.Settings.ACTION_VPN_SETTINGS))
+                        result.success(true)
+                    }
                     "openBlockScreenSettings" -> {
                         // Android's "Display over other apps" switch for this app.
                         startActivity(Intent(

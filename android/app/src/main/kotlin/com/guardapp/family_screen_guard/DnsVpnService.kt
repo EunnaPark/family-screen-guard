@@ -38,6 +38,22 @@ class DnsVpnService : VpnService() {
         private val UPSTREAM_DNS = listOf("8.8.8.8", "1.1.1.1")
 
         @Volatile var isRunning = false
+
+        /** The running service, so the app can ask Android whether it's set as always-on. */
+        @Volatile private var instance: DnsVpnService? = null
+
+        /**
+         * Whether Android's "Always-on VPN" is set for this app, which makes Android start
+         * the filter at every boot and restart it if it's killed. Remembers the last answer
+         * for when the filter isn't running. Always true before Android 10 (can't be checked).
+         */
+        fun isAlwaysOn(context: Context): Boolean {
+            if (android.os.Build.VERSION.SDK_INT < 29) return true
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val live = instance?.isAlwaysOn ?: return prefs.getBoolean("alwaysOn", false)
+            prefs.edit().putBoolean("alwaysOn", live).apply()
+            return live
+        }
         @Volatile var blocklist: Set<String> = emptySet()
         // Minutes since midnight; -1 = bedtime off. Checked per lookup so bedtime
         // starts and ends on time even if the Flutter app is killed.
@@ -227,6 +243,7 @@ class DnsVpnService : VpnService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        instance = this
         if (intent?.action == "STOP") {
             // While protected the filter stays up (with no rules it lets everything through).
             if (DeviceGuard.isDeviceOwner(this)) return START_STICKY
@@ -526,6 +543,7 @@ class DnsVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        if (instance === this) instance = null
         stopVpn()
         super.onDestroy()
     }

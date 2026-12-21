@@ -6,7 +6,7 @@ final phoneSetupServiceProvider = Provider<PhoneSetupService>((ref) => PhoneSetu
 
 /// The permissions the child phone needs, in the order the setup checklist asks for them.
 /// (Enum order matches the checks in the child home screen; new steps go at the end.)
-enum SetupStep { filter, usage, notifications, protection, blockScreen }
+enum SetupStep { filter, usage, notifications, protection, blockScreen, alwaysOn }
 
 /// Permission checks and one-tap requests for the child phone's setup checklist.
 class PhoneSetupService {
@@ -38,5 +38,17 @@ class PhoneSetupService {
   Future<void> openBlockScreenSettings() async {
     if (kIsWeb) return;
     await _channel.invokeMethod('openBlockScreenSettings');
+  }
+
+  /// Whether Android's "Always-on VPN" is set for the filter (starts it at every boot).
+  Future<bool> isAlwaysOnVpn() async {
+    if (kIsWeb) return true;
+    return await _channel.invokeMethod<bool>('isAlwaysOnVpn') ?? false;
+  }
+
+  /// Opens Android's VPN settings, where "Always-on VPN" is switched on.
+  Future<void> openVpnSettings() async {
+    if (kIsWeb) return;
+    await _channel.invokeMethod('openVpnSettings');
   }
 }

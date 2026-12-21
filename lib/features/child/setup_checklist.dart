@@ -39,6 +39,13 @@ class SetupChecklist extends StatelessWidget {
       button: 'Allow notifications',
       hint: 'Tap Allow on the next screen.',
     ),
+    SetupStep.alwaysOn: (
+      icon: Icons.restart_alt_rounded,
+      title: 'Keep the filter on after restarts',
+      button: 'Turn on Always-on VPN',
+      hint: 'Tap the gear next to Family Screen Guard, turn on "Always-on VPN", then come '
+          'back. Leave "Block connections without VPN" off.',
+    ),
     SetupStep.blockScreen: (
       icon: Icons.timer_off_rounded,
       title: 'Allow the "time\'s up" screen',
