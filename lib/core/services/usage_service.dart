@@ -3,6 +3,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/app_limits.dart';
+
 final usageServiceProvider = Provider<UsageService>((ref) => UsageService());
 
 /// Reads today's per-app screen time on the child phone and uploads it.
@@ -17,6 +19,20 @@ class UsageService {
   Future<void> openSettings() async {
     if (kIsWeb) return;
     await _channel.invokeMethod('openSettings');
+  }
+
+  /// Each rule's standing today (used / left), computed on the phone like the blocker does.
+  Future<List<LimitStatus>> limitStatus() async {
+    if (kIsWeb) return const [];
+    final raw = await _channel.invokeListMethod<Map>('limitStatus') ?? [];
+    return raw.map(LimitStatus.fromMap).toList();
+  }
+
+  /// Total screen time today in minutes (launchable apps), or null if it can't be read.
+  Future<int?> todayTotalMinutes() async {
+    if (kIsWeb || !await hasPermission()) return null;
+    final raw = await _channel.invokeListMethod<Map>('todayUsage') ?? [];
+    return raw.fold<int>(0, (total, a) => total + (a['minutes'] as int));
   }
 
   String? _lastInstalledReport;

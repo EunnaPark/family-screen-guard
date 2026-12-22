@@ -51,4 +51,16 @@ void main() {
     expect(limitPresets['browsers']!.mainDomain, isNull);
     expect(expandBlocklist(['example.com']), ['example.com']);
   });
+
+  test('LimitStatus counts down and reports time up', () {
+    const s = LimitStatus(name: 'YouTube', minutes: 60, used: 25);
+    expect(s.left, 35);
+    expect(s.label, '35m left');
+    expect(const LimitStatus(name: 'YouTube', minutes: 60, used: 75).label,
+        "Time's up. Opens again tomorrow");
+    expect(const LimitStatus(name: 'YouTube', minutes: 60, used: 75).left, 0);
+    expect(const LimitStatus(name: 'TikTok', minutes: 0, used: 3).label, 'Blocked today');
+    expect(const LimitStatus(name: 'YouTube', minutes: 90).label, '1h 30m a day');
+    expect(LimitStatus.fromMap({'name': 'X', 'minutes': 30, 'used': -1}).used, isNull);
+  });
 }

@@ -1202,7 +1202,8 @@ class _AppRuleTile extends StatelessWidget {
               Text(
                 reached
                     ? 'Time is up — offline until midnight (${formatMinutes(usedMinutes)} used)'
-                    : '${formatMinutes(usedMinutes)} of ${formatMinutes(rule)} used today',
+                    : '${formatMinutes(usedMinutes)} of ${formatMinutes(rule)} used today · '
+                        '${formatMinutes(rule - usedMinutes)} left',
                 style: TextStyle(
                   fontSize: 12,
                   color: reached ? scheme.error : scheme.onSurfaceVariant,

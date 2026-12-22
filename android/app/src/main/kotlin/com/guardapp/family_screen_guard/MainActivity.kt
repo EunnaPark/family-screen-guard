@@ -143,6 +143,13 @@ class MainActivity : FlutterActivity() {
                             else result.success(data)
                         }
                     }.start()
+                    "limitStatus" -> Thread {
+                        val data = try { DnsVpnService.limitStatus(this) } catch (e: Exception) { null }
+                        runOnUiThread {
+                            if (data == null) result.error("USAGE_ERROR", "Could not read limits", null)
+                            else result.success(data)
+                        }
+                    }.start()
                     "todayUsage" -> Thread {
                         val data = try { UsageReader.todayUsage(this) } catch (e: Exception) { null }
                         runOnUiThread {

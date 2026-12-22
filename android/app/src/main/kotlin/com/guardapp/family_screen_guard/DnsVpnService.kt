@@ -149,6 +149,34 @@ class DnsVpnService : VpnService() {
             emptyList()
         }
 
+        /** The packages a limit covers; "@browsers" means every browser installed now. */
+        private fun packagesOf(limit: AppLimit, browsers: () -> List<String>): List<String> =
+            limit.packages.flatMap { if (it == BROWSERS_MARKER) browsers() else listOf(it) }.distinct()
+
+        /**
+         * Today's standing for each rule, for the child's "time left" card: the same math the
+         * blocker uses, so the number shown is the number that cuts the app off. Each entry:
+         * name, minutes (0 = blocked all day), used (minutes today; -1 if usage can't be read).
+         * Blocking; run off the main thread.
+         */
+        fun limitStatus(context: Context): List<Map<String, Any>> {
+            if (limits.isEmpty()) loadConfig(context)
+            val current = limits
+            if (current.isEmpty()) return emptyList()
+            val used = if (UsageReader.hasPermission(context)) {
+                try { UsageReader.todayMinutesByPackage(context) } catch (e: Exception) { null }
+            } else null
+            val browsers by lazy { UsageReader.browserPackages(context) }
+            return current.map { limit ->
+                val packages = packagesOf(limit) { browsers }
+                mapOf(
+                    "name" to limit.name,
+                    "minutes" to limit.minutes,
+                    "used" to (used?.let { u -> packages.sumOf { u[it] ?: 0 } } ?: -1),
+                )
+            }
+        }
+
         /** Re-reads today's usage and updates [limitBlocked]. Blocking; run off the main thread. */
         fun checkLimits(context: Context) {
             val current = limits
@@ -173,10 +201,7 @@ class DnsVpnService : VpnService() {
             val blockedApps = HashMap<String, String>()
             val browsers by lazy { UsageReader.browserPackages(context) }
             for (limit in current) {
-                // "@browsers" means every browser installed now, not just the known ones.
-                val packages = limit.packages
-                    .flatMap { if (it == BROWSERS_MARKER) browsers else listOf(it) }
-                    .distinct()
+                val packages = packagesOf(limit) { browsers }
                 val reached = when {
                     limit.minutes <= 0 -> true
                     used == null -> false

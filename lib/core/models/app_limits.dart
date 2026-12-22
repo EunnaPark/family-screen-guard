@@ -180,3 +180,36 @@ class InstalledApp {
 
 String formatMinutes(int m) =>
     m >= 60 ? (m % 60 == 0 ? '${m ~/ 60}h' : '${m ~/ 60}h ${m % 60}m') : '${m}m';
+
+/// Where one rule stands today on the child phone (from the same math the blocker uses).
+class LimitStatus {
+  const LimitStatus({required this.name, required this.minutes, this.used});
+
+  factory LimitStatus.fromMap(Map m) => LimitStatus(
+        name: m['name'] as String? ?? '',
+        minutes: m['minutes'] as int? ?? 0,
+        used: switch (m['used']) { final int u when u >= 0 => u, _ => null },
+      );
+
+  final String name;
+
+  /// Daily allowance; [blockedAllDayMinutes] means blocked all day.
+  final int minutes;
+
+  /// Minutes used today; null when screen time tracking isn't allowed.
+  final int? used;
+
+  bool get blocked => minutes <= blockedAllDayMinutes;
+  bool get timeUp => !blocked && used != null && used! >= minutes;
+
+  /// Minutes left today, or null when there's no allowance to count down.
+  int? get left => blocked || used == null ? null : (minutes - used!).clamp(0, minutes);
+
+  /// Short status for the child's card, e.g. "35m left".
+  String get label {
+    if (blocked) return 'Blocked today';
+    if (used == null) return '${formatMinutes(minutes)} a day';
+    if (timeUp) return "Time's up. Opens again tomorrow";
+    return '${formatMinutes(left!)} left';
+  }
+}

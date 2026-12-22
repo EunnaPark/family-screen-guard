@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/app_build.dart';
+import '../../core/models/app_limits.dart';
 import '../../core/models/notification_settings.dart';
 import '../../core/services/auth_service.dart';
 import '../../core/services/device_guard_service.dart';
@@ -43,11 +44,16 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
   Set<SetupStep>? _setupDone;
   bool _setupBusy = false;
   Timer? _usageTimer;
+  Timer? _timeTimer;
+  // Today's time per rule and in total; null until first read.
+  List<LimitStatus>? _limits;
+  int? _todayMinutes;
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _usageTimer?.cancel();
+    _timeTimer?.cancel();
     super.dispose();
   }
 
@@ -56,6 +62,7 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
     if (state != AppLifecycleState.resumed) return;
     // Re-check after returning from a settings screen.
     _reportUsage();
+    _refreshTime();
     _refreshSetup();
     ref.read(rulesSyncServiceProvider).onResumed();
   }
@@ -126,6 +133,22 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
     }
   }
 
+  /// Re-reads "time left" for the card; cheap, runs every minute while the app is open.
+  Future<void> _refreshTime() async {
+    final usage = ref.read(usageServiceProvider);
+    try {
+      final limits = await usage.limitStatus();
+      final total = await usage.todayTotalMinutes();
+      if (!mounted) return;
+      setState(() {
+        _limits = limits;
+        _todayMinutes = total;
+      });
+    } catch (e) {
+      debugPrint('[Usage] time left failed: $e');
+    }
+  }
+
   Future<void> _reportUsage() async {
     final identity = ref.read(deviceIdentityServiceProvider);
     final usage = ref.read(usageServiceProvider);
@@ -145,10 +168,12 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _usageTimer = Timer.periodic(const Duration(minutes: 5), (_) => _reportUsage());
+    _timeTimer = Timer.periodic(const Duration(minutes: 1), (_) => _refreshTime());
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final identity = ref.read(deviceIdentityServiceProvider);
       if (!mounted) return;
       _reportUsage();
+      _refreshTime();
       _refreshSetup();
       // 규칙 실시간 구독 시작
       ref.read(rulesSyncServiceProvider).start(identity);
@@ -255,6 +280,11 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
             ),
           ),
           const SizedBox(height: 16),
+
+          if (_limits != null && (_limits!.isNotEmpty || _todayMinutes != null)) ...[
+            _TodayTimeCard(limits: _limits!, totalMinutes: _todayMinutes),
+            const SizedBox(height: 16),
+          ],
 
           if (_protected) ...[
             Card(
@@ -391,6 +421,71 @@ class _ChildHomeScreenState extends ConsumerState<ChildHomeScreen>
             child: const Text('Close'),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// "Today's time": screen time so far and, for each limited app, how much is left.
+class _TodayTimeCard extends StatelessWidget {
+  const _TodayTimeCard({required this.limits, required this.totalMinutes});
+
+  final List<LimitStatus> limits;
+  final int? totalMinutes;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text("Today's time",
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            if (totalMinutes != null)
+              Text('${formatMinutes(totalMinutes!)} on the phone today',
+                  style: TextStyle(color: scheme.onSurfaceVariant)),
+            for (final l in limits) ...[
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(l.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                  ),
+                  Text(
+                    l.label,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      // Red when it's over or nearly over (5 minutes or less).
+                      color: l.blocked || l.timeUp || (l.left ?? 99) <= 5
+                          ? scheme.error
+                          : scheme.primary,
+                    ),
+                  ),
+                ],
+              ),
+              if (!l.blocked && l.used != null) ...[
+                const SizedBox(height: 6),
+                LinearProgressIndicator(
+                  value: (l.used! / l.minutes).clamp(0.0, 1.0),
+                  color: l.timeUp || (l.left ?? 99) <= 5 ? scheme.error : null,
+                  borderRadius: BorderRadius.circular(4),
+                  minHeight: 8,
+                ),
+                const SizedBox(height: 2),
+                Text('${formatMinutes(l.used!)} of ${formatMinutes(l.minutes)} used',
+                    style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+              ],
+            ],
+            if (limits.any((l) => !l.blocked && l.used == null)) ...[
+              const SizedBox(height: 10),
+              Text('Allow screen time tracking (setup above) to see time left.',
+                  style: TextStyle(fontSize: 12, color: scheme.error)),
+            ],
+          ],
+        ),
       ),
     );
   }

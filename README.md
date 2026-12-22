@@ -30,6 +30,9 @@ A Flutter app for parents to monitor and manage their child's screen time.
   full-screen "time's up" page and sends the child home, and the app is stopped in the
   background so an already-loaded video can't keep playing. Its internet stays cut too. Needs
   "Display over other apps" (a step in the child's setup checklist)
+- **Time left** on the child's phone: a "Today's time" card shows screen time today and, for
+  each limited app, how much is used and left, from the same calculation the blocker uses. The
+  parent's Apps list also shows the time left
 - **Survives restarts**: the filter starts again by itself after the phone reboots or the app
   is updated (only if the parent's rules want it on). As a backup the setup checklist asks for
   Android's "Always-on VPN", so Android itself starts the filter at boot and restarts it if
